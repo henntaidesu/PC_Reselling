@@ -209,7 +209,7 @@ export default {
   partSpec: {
     cpu: 'Cores / clock',
     gpu: 'Core No.',
-    ram: 'Capacity / kit',
+    ram: 'Capacity per stick',
     disk: 'Capacity / type',
     motherboard: 'Chipset',
     psu: 'Wattage',
@@ -241,6 +241,7 @@ export default {
     removePart: 'Remove part',
     removePartConfirm: 'Delete this part? Its photos will be deleted with it.',
     blankSlot: 'Empty',
+    quantity: 'Quantity',
     partsCount: 'Parts',
     soldParts: 'Sold',
     netIncome: 'Net',
@@ -338,8 +339,11 @@ export default {
     allCardsNote: 'All cards'
   },
   catalog: {
+    newSpec: 'New capacity, e.g. 16GB',
+    specPriceHint: 'Expected price per stick for this model and capacity (CNY)',
+    partNoSpecPrice: 'No expected price for this model × capacity; counted as 0 in the expected profit',
     title: 'Brands & Models',
-    intro: 'Brands and models for cards and PC parts can only be picked from here. Give a GPU model an expected price (CNY, per unit) and unsold cards get an expected revenue and profit; other parts are not estimated.',
+    intro: 'Brands and models for cards and PC parts can only be picked from here. RAM also picks its capacity here. Give a GPU model, or a RAM model × capacity, an expected price (CNY, per unit) and unsold items get an expected revenue and profit; other parts are not estimated.',
     brands: 'Brands',
     models: 'Models',
     brandName: 'Brand',
@@ -361,7 +365,7 @@ export default {
     expectedHint: 'Profit if sold at the model\'s expected price (set it under Brands & Models)',
     expectedDeviceHint: 'Sold parts at their actual price, unsold ones at the model\'s expected price',
     noPriceHint: 'This model has no expected price yet — set one under Brands & Models',
-    missingParts: '{n} unsold card(s) have no expected price (no model picked or model unpriced) and count as zero in the expected profit',
+    missingParts: '{n} unsold GPU / RAM item(s) have no expected price (no model or capacity picked, or unpriced) and count as zero in the expected profit',
     missingShort: '{n} missing',
     partExpected: 'Expected {amount} (model price × quantity)',
     partNoPrice: 'This model has no expected price, so this part counts as zero in the PC\'s expected profit',

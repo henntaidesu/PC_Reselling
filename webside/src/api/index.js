@@ -170,6 +170,14 @@ export const optionsApi = {
   // 只改预计售价（名字不给改，理由见后端 src/catalog.py）
   updateModelPrice: (id, expectedPrice) => http.put(`/options/models/${id}`, { expected_price: expectedPrice }),
   removeModel: (id) => http.delete(`/options/models/${id}`),
+  // 规格字典（目前只有内存容量）与型号 × 规格的价表，见后端 src/catalog.py
+  specs: () => http.get('/options/specs'),
+  createSpec: (payload) => http.post('/options/specs', payload),
+  removeSpec: (id) => http.delete(`/options/specs/${id}`),
+  specPrices: () => http.get('/options/spec-prices'),
+  // expectedPrice 给 null 就是清掉这一格
+  setSpecPrice: (modelId, specId, expectedPrice) =>
+    http.put('/options/spec-prices', { model_id: modelId, spec_id: specId, expected_price: expectedPrice }),
   // 某一类下每个型号手上还没处理的件数与单卡成本，「品牌型号」页拿来现算预计利润
   modelStock: (category) => http.get('/options/models/stock', { params: { category } }),
   usedBrands: () => http.get('/options/used-brands')

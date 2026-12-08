@@ -253,11 +253,11 @@ def compute_money(device: Dict[str, Any], parts: List[Dict[str, Any]]) -> Dict[s
 
 
 def part_expected_sale(part: Dict[str, Any], prices: catalog.PriceMap) -> Optional[Decimal]:
-    """这一行没处理的部件按型号预计售价能卖多少（单价 × 数量）。处理完的、不估价的类型、
+    """这一行没处理的部件按预计售价能卖多少（单价 × 数量；内存的单价按型号 × 容量查）。处理完的、不估价的类型、
     查不到价的都给 None。"""
     if is_settled(part) or not catalog.is_priced(part.get("part_type")):
         return None
-    price = catalog.lookup(prices, part.get("part_type"), part.get("model"))
+    price = catalog.lookup(prices, part.get("part_type"), part.get("model"), part.get("spec"))
     return None if price is None else price * int(part.get("quantity") or 1)
 
 
@@ -265,8 +265,8 @@ def expected_money(parts: List[Dict[str, Any]], money: Dict[str, Any],
                    prices: catalog.PriceMap) -> Dict[str, Any]:
     """整台按预计售价卖完能赚多少（口径见 src.catalog）。
 
-    已卖的部件用实际售价，没处理的显卡部件按型号预计售价 × 数量（别的类型不估，见
-    catalog.PRICED_CATEGORIES），自用的没有收入。没处理却查不到预计售价的显卡按 0 收入计入——与库存页总利润同一个口径（inventory_api.stats），只会偏
+    已卖的部件用实际售价，没处理的显卡 / 内存部件按预计售价 × 数量（别的类型不估，见
+    catalog.PRICED_CATEGORIES），自用的没有收入。没处理却查不到预计售价的按 0 收入计入——与库存页总利润同一个口径（inventory_api.stats），只会偏
     保守、不会虚高；缺几件由 ``expected_missing`` 报给页面标出来，别让人把它当成完整的估算。
     """
     out: Dict[str, Any] = {

@@ -306,7 +306,7 @@ import { Back, Delete, Picture, Plus, WarningFilled } from '@element-plus/icons-
 import { devicesApi, systemApi } from '@/api'
 import { SELF_USE_STATUSES, cny, formatMoney, formatRate, profitClass } from '@/utils/format'
 import { ElMessage } from '@/utils/notify'
-import { DEFAULT_PART_TYPES, PART_TABS, hasPartContent, isBlankPart, partTab } from '@/constants/parts'
+import { DEFAULT_PART_TYPES, PART_TABS, hasPartContent, isBlankPart, partTab, partTitle } from '@/constants/parts'
 import { useAutoSave } from '@/composables/useAutoSave'
 import { useItemDelete } from '@/composables/useItemDelete'
 import { useIsTouch } from '@/composables/useIsMobile'
@@ -411,6 +411,8 @@ function blankPart(partType = 'other') {
     _media_count: 0,
     part_type: partType,
     brand: null, model: null, spec: null, serial_no: null,
+    // 同款几条合成一行（只有内存给改，见 DevicePartPanel）
+    quantity: 1,
     sale_date: null, sale_amount: null, sale_currency: 'CNY',
     domestic_shipping_amount: null, domestic_shipping_currency: 'CNY',
     // 用户 id；null = 跟随整机的归属人
@@ -460,9 +462,6 @@ const poolCurrencyMismatch = computed(() =>
 const autosave = useAutoSave(doSave)
 watch(form, autosave.schedule, { deep: true })
 
-function partTitle(part) {
-  return [part.brand, part.model, part.spec].filter(Boolean).join(' ') || '—'
-}
 function isSold(part) {
   const v = part.sale_amount
   return v !== null && v !== undefined && v !== ''

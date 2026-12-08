@@ -1,7 +1,9 @@
 <template>
   <!-- 品牌型号：按部件类型分的品牌 / 型号字典，录入显卡和整机部件时只能从这里选。
        型号上填预计售价，旁边对着「手上还有几件没卖」现算预计收入 / 预计利润——
-       填价的时候就能看到这个价意味着什么，不用跑去库存列表里一件件对 -->
+       填价的时候就能看到这个价意味着什么，不用跑去库存列表里一件件对。
+       内存这类按「型号 × 规格」定价的（enums.spec_priced_categories）多一张规格字典，
+       型号表的价格列换成每个规格一列的价表（DDR5 那一行、8GB 那一格） -->
   <div class="catalog-page">
     <!-- el-tabs 只当标签条用：两块内容都按 active 取当前类型，切类型不重新挂载 -->
     <div class="tabs-row">
@@ -15,6 +17,7 @@
     </div>
 
     <div class="catalog-grid">
+      <div class="side">
       <!-- ── 品牌：只有名字，排成一片标签，比一行一个省地方得多 ───────────── -->
       <section class="pane">
         <div class="pane-head">
@@ -35,6 +38,29 @@
           <div v-if="!brands.length" class="pcr-dim empty">{{ t('common.noData') }}</div>
         </div>
       </section>
+
+      <!-- ── 规格（内存的单条容量）：同样只是一串名字，部件上只能从这里选 ─────── -->
+      <section v-if="specPriced" class="pane">
+        <div class="pane-head">
+          <span class="pane-title">{{ t(specLabelKey(active)) }}</span>
+          <span class="pd-count pcr-mono">{{ specs.length }}</span>
+        </div>
+        <div class="add-row">
+          <el-input v-model="newSpec" maxlength="128" :placeholder="t('catalog.newSpec')"
+            autocapitalize="off" autocorrect="off" spellcheck="false" @keyup.enter="addSpec" />
+          <el-button type="primary" :icon="Plus" :loading="adding.spec" @click="addSpec" />
+        </div>
+        <div class="chip-cloud">
+          <span v-for="x in specs" :key="x.id" class="chip">
+            <span class="chip-name">{{ x.name }}</span>
+            <button type="button" class="chip-del" :aria-label="t('common.delete')" @click="removeSpec(x)">
+              <el-icon><Close /></el-icon>
+            </button>
+          </span>
+          <div v-if="!specs.length" class="pcr-dim empty">{{ t('common.noData') }}</div>
+        </div>
+      </section>
+      </div>
 
       <!-- ── 型号 + 预计售价 ──────────────────────────────────────────── -->
       <section class="pane">
@@ -79,7 +105,7 @@
           </el-radio-group>
           <div class="add-row add-model">
             <el-input v-model="newModel.name" maxlength="128" :placeholder="t('catalog.newModel')" @keyup.enter="addModel" />
-            <el-input-number v-if="priced" v-model="newModel.price" :min="0" :precision="2" :controls="false" inputmode="decimal"
+            <el-input-number v-if="priced && !specPriced" v-model="newModel.price" :min="0" :precision="2" :controls="false" inputmode="decimal"
               :placeholder="t('catalog.pricePlaceholder')" class="add-price" @keyup.enter="addModel" />
             <el-button type="primary" :icon="Plus" :loading="adding.model" @click="addModel" />
           </div>
@@ -88,8 +114,27 @@
         <!-- 宽屏：表格。紧凑宽度换成一张张小卡片，同一批行、同一个改价处理（理由同库存列表） -->
         <el-table v-if="!isCompact" :data="sortedRows" size="small" v-loading="stockLoading"
           :row-class-name="rowClass" @sort-change="onSort">
-          <el-table-column :label="t('catalog.modelName')" prop="name" min-width="160" sortable="custom" />
-          <el-table-column v-if="priced" :label="t('catalog.expectedPrice')" prop="expected_price" width="160" sortable="custom">
+          <el-table-column :label="t('catalog.modelName')" prop="name" min-width="160" sortable="custom"
+            :fixed="specPriced ? 'left' : false" />
+          <!-- 按规格定价：每个规格一列，格子里是这个型号、这个规格单件的预计售价；
+               格子下面标这一格手上有几件，有货没价的描警告色 -->
+          <template v-if="specPriced">
+            <el-table-column v-for="x in specs" :key="'spec-' + x.id" width="116">
+              <template #header>
+                <el-tooltip :content="t('catalog.specPriceHint')">
+                  <span class="th-hint">{{ x.name }}</span>
+                </el-tooltip>
+              </template>
+              <template #default="{ row }">
+                <el-input-number :model-value="row.specPrice[x.id] ?? null" :min="0" :precision="2" :controls="false"
+                  inputmode="decimal" size="small" :placeholder="t('catalog.noPrice')"
+                  class="price-input" :class="{ 'is-missing': row.specMissing[x.id] }"
+                  @change="(v) => saveSpecPrice(row, x, v)" />
+                <div v-if="row.specStock[x.id]" class="cell-stock pcr-dim">{{ t('catalog.stockParts', { n: row.specStock[x.id] }) }}</div>
+              </template>
+            </el-table-column>
+          </template>
+          <el-table-column v-if="priced && !specPriced" :label="t('catalog.expectedPrice')" prop="expected_price" width="160" sortable="custom">
             <template #default="{ row }">
               <el-input-number :model-value="row.expected_price" :min="0" :precision="2" :controls="false"
                 inputmode="decimal" size="small" :placeholder="t('catalog.noPrice')"
@@ -136,9 +181,20 @@
               <span v-if="row.parts" class="stock-tag">{{ t('catalog.stockParts', { n: row.parts }) }}</span>
               <el-button size="small" text type="danger" :icon="Delete" class="model-card__del" @click="removeModel(row)" />
             </div>
-            <el-input-number v-if="priced" :model-value="row.expected_price" :min="0" :precision="2" :controls="false"
+            <el-input-number v-if="priced && !specPriced" :model-value="row.expected_price" :min="0" :precision="2" :controls="false"
               inputmode="decimal" :placeholder="t('catalog.pricePlaceholder')"
               class="price-input" :class="{ 'is-missing': row.missing }" @change="(v) => savePrice(row, v)" />
+            <div v-if="specPriced" class="spec-grid">
+              <label v-for="x in specs" :key="x.id" class="spec-cell">
+                <span class="spec-cell__k">
+                  {{ x.name }}<span v-if="row.specStock[x.id]" class="pcr-dim"> · {{ t('catalog.stockParts', { n: row.specStock[x.id] }) }}</span>
+                </span>
+                <el-input-number :model-value="row.specPrice[x.id] ?? null" :min="0" :precision="2" :controls="false"
+                  inputmode="decimal" :placeholder="t('catalog.noPrice')"
+                  class="price-input" :class="{ 'is-missing': row.specMissing[x.id] }"
+                  @change="(v) => saveSpecPrice(row, x, v)" />
+              </label>
+            </div>
             <div v-if="priced && row.total" class="model-card__meta pcr-dim">
               <span>{{ t('catalog.expectedRevenue') }} <b class="pcr-mono">{{ cny(row.revenue) }}</b></span>
               <span v-if="active === 'gpu' && row.cards">{{ t('catalog.cardsProfit') }}
@@ -163,6 +219,7 @@ import { useMetaStore } from '@/stores/meta'
 import { useIsCompact } from '@/composables/useIsMobile'
 import { ElMessage } from '@/utils/notify'
 import { cny, profitClass } from '@/utils/format'
+import { specLabelKey } from '@/constants/parts'
 
 const { t } = useI18n()
 const meta = useMetaStore()
@@ -181,6 +238,15 @@ const active = ref(route.query.type || 'gpu')
 const priced = computed(() => (meta.enums.priced_categories || []).includes(active.value))
 const brands = computed(() => meta.brandsOf(active.value))
 const models = computed(() => meta.modelsOf(active.value))
+// 价由型号 × 规格一起定的类型（内存）：多一张规格字典，价格在价表里按格子填
+const specPriced = computed(() => meta.isSpecPriced(active.value))
+const specs = computed(() => meta.specsOf(active.value))
+const priceGrid = computed(() => {
+  const map = new Map()
+  for (const x of meta.specPrices) map.set(x.model_id + ':' + x.spec_id, x.expected_price)
+  return map
+})
+const lower = (v) => String(v ?? '').trim().toLowerCase()
 
 // ---- 在库与预计 ----
 // 后端只给件数与单卡成本合计（按小写型号名），金额在这里按当前价现算：改价时边敲边变，
@@ -199,17 +265,52 @@ async function loadStock() {
 }
 
 const rows = computed(() => models.value.map((m) => {
-  const s = stock.value[m.name.trim().toLowerCase()] || { cards: 0, parts: 0, cards_cost_cny: 0 }
-  const price = m.expected_price
+  const s = stock.value[lower(m.name)] || { cards: 0, parts: 0, cards_cost_cny: 0 }
   const total = s.cards + s.parts
+  if (specPriced.value) return specRow(m, s, total)
+  const price = m.expected_price
   // 没填价、或者手上一件都没有，就没有可估的东西；单卡成本缺汇率时利润给「—」（缺一项不当零）
   const revenue = price === null || !total ? null : price * total
   const cardsProfit = price === null || !s.cards || s.cards_cost_cny === null
     ? null : price * s.cards - s.cards_cost_cny
   // 手上有货却没填价：合计里这几件按 0 收入计，页面上要把它标出来
   const missing = priced.value && price === null && total > 0
-  return { ...m, cards: s.cards, parts: s.parts, cards_cost_cny: s.cards_cost_cny, total, revenue, cardsProfit, missing }
+  return {
+    ...m, cards: s.cards, parts: s.parts, cards_cost_cny: s.cards_cost_cny, total, revenue, cardsProfit,
+    missing, missingCount: missing ? total : 0, unpriced: price === null
+  }
 }))
+
+// 按规格定价的一行：后端按规格给了件数（小写名字 → 件数），逐格乘价。没选规格、或规格
+// 已经从字典里删了的那几件没有格子可查，一律算缺价
+function specRow(m, s, total) {
+  const specStock = {}
+  let missingCount = 0
+  for (const [name, n] of Object.entries(s.specs || {})) {
+    const hit = specs.value.find((x) => lower(x.name) === name)
+    if (hit) specStock[hit.id] = (specStock[hit.id] || 0) + n
+    else missingCount += n
+  }
+  const specPrice = {}
+  const specMissing = {}
+  let revenue = 0
+  for (const x of specs.value) {
+    const price = priceGrid.value.get(m.id + ':' + x.id)
+    if (price !== undefined && price !== null) specPrice[x.id] = price
+    const n = specStock[x.id] || 0
+    if (!n) continue
+    if (x.id in specPrice) revenue += specPrice[x.id] * n
+    else { specMissing[x.id] = true; missingCount += n }
+  }
+  return {
+    ...m, cards: 0, parts: s.parts, cards_cost_cny: 0, total,
+    revenue: total && missingCount < total ? revenue : null, cardsProfit: null,
+    specStock, specPrice, specMissing,
+    missing: missingCount > 0, missingCount,
+    // 「未填价」：一格都没填，或者有货的那几格没填
+    unpriced: !Object.keys(specPrice).length || missingCount > 0
+  }
+}
 
 // 整个类型的合计，口径与库存页的预计利润一致（src/catalog.py）：没填价的按 0 收入计入、
 // 并报出缺几件；单卡成本有一张折不出来，利润合计就给「—」，不拿一个偏高的数糊过去
@@ -222,7 +323,7 @@ const summary = computed(() => {
   for (const r of rows.value) {
     stockN += r.total
     if (r.revenue !== null) revenue += r.revenue
-    if (r.missing) missing += r.total
+    missing += r.missingCount
     if (r.cards) {
       if (r.cards_cost_cny === null) profitKnown = false
       else profit += (r.expected_price ?? 0) * r.cards - r.cards_cost_cny
@@ -246,7 +347,7 @@ const visibleRows = computed(() => {
   return rows.value.filter((r) => {
     if (kw && !r.name.toLowerCase().includes(kw)) return false
     if (filter.value === 'inStock') return r.total > 0
-    if (filter.value === 'noPrice') return r.expected_price === null
+    if (filter.value === 'noPrice') return r.unpriced
     return true
   })
 })
@@ -296,8 +397,9 @@ onMounted(async () => {
 
 // ---- 增删 ----
 const newBrand = ref('')
+const newSpec = ref('')
 const newModel = reactive({ name: '', price: null })
-const adding = reactive({ brand: false, model: false })
+const adding = reactive({ brand: false, spec: false, model: false })
 
 async function addBrand() {
   const name = newBrand.value.trim()
@@ -312,13 +414,26 @@ async function addBrand() {
   }
 }
 
+async function addSpec() {
+  const name = newSpec.value.trim()
+  if (!name) return
+  adding.spec = true
+  try {
+    await optionsApi.createSpec({ name, category: active.value })
+    newSpec.value = ''
+    await meta.reloadSpecs()
+  } finally {
+    adding.spec = false
+  }
+}
+
 async function addModel() {
   const name = newModel.name.trim()
   if (!name) return
   adding.model = true
   try {
     await optionsApi.createModel({
-      name, category: active.value, expected_price: priced.value ? newModel.price ?? null : null
+      name, category: active.value, expected_price: priced.value && !specPriced.value ? newModel.price ?? null : null
     })
     newModel.name = ''
     newModel.price = null
@@ -343,7 +458,13 @@ async function removeBrand(b) {
 async function removeModel(m) {
   if (!(await confirmRemove(m.name))) return
   await optionsApi.removeModel(m.id)
-  await meta.reloadModels()
+  // 价表里这个型号的那一行随外键删了，一起重拉
+  await Promise.all([meta.reloadModels(), specPriced.value ? meta.reloadSpecs() : null])
+}
+async function removeSpec(x) {
+  if (!(await confirmRemove(x.name))) return
+  await optionsApi.removeSpec(x.id)
+  await meta.reloadSpecs()
 }
 
 // 改价：存完把返回值贴回 meta 里那一行，详情页的下拉与预计提示跟着就是新价，不必整份重拉
@@ -353,6 +474,17 @@ async function savePrice(row, value) {
   const res = await optionsApi.updateModelPrice(row.id, price)
   const target = meta.models.find((m) => m.id === row.id)
   if (target) target.expected_price = res.expected_price
+  ElMessage.success(t('catalog.priceSaved'))
+}
+
+// 改一格：同样直接改 meta 里的价表，详情页容量下拉上的单价与预计提示马上跟着变
+async function saveSpecPrice(row, spec, value) {
+  const price = value === undefined || value === null || value === '' ? null : Number(value)
+  if (price === (row.specPrice[spec.id] ?? null)) return
+  const res = await optionsApi.setSpecPrice(row.id, spec.id, price)
+  const rest = meta.specPrices.filter((x) => !(x.model_id === row.id && x.spec_id === spec.id))
+  if (res.expected_price !== null) rest.push({ model_id: row.id, spec_id: spec.id, expected_price: res.expected_price })
+  meta.specPrices = rest
   ElMessage.success(t('catalog.priceSaved'))
 }
 </script>
@@ -365,6 +497,7 @@ async function savePrice(row, value) {
 
 /* 品牌只是一串名字，给固定窄栏；型号表吃掉剩下的宽度 */
 .catalog-grid { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 16px; align-items: start; }
+.side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .pane {
   padding: 14px 16px 16px;
   border: 1px solid var(--pcr-border);
@@ -417,6 +550,11 @@ async function savePrice(row, value) {
   font-size: 12px; line-height: 20px; white-space: nowrap;
 }
 .th-hint { border-bottom: 1px dashed #5b667a; cursor: help; }
+.cell-stock { margin-top: 2px; font-size: 11px; line-height: 14px; }
+/* 卡片里的价表：每个规格一格，标题在上 */
+.spec-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
+.spec-cell { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.spec-cell__k { font-size: 12px; color: var(--pcr-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* 没货的型号只是候选，压暗一档，让手上有货的那几行先跳出来 */
 :deep(.row-idle) td.el-table__cell { color: var(--pcr-text-dim); }
 

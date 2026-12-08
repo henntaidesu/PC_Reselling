@@ -209,7 +209,7 @@ export default {
   partSpec: {
     cpu: 'コア / クロック',
     gpu: 'コア番号',
-    ram: '容量 / 規格',
+    ram: '1枚あたり容量',
     disk: '容量 / 種別',
     motherboard: 'チップセット',
     psu: '電源容量',
@@ -241,6 +241,7 @@ export default {
     removePart: 'このパーツを削除',
     removePartConfirm: 'この部品を削除しますか？紐づく画像も一緒に削除されます。',
     blankSlot: '未入力',
+    quantity: '枚数',
     partsCount: 'パーツ数',
     soldParts: '販売済',
     netIncome: '純収入',
@@ -338,8 +339,11 @@ export default {
     allCardsNote: '全件基準'
   },
   catalog: {
+    newSpec: '新しい容量（例：16GB）',
+    specPriceHint: 'この型番・この容量 1 枚あたりの予想売価（人民元）',
+    partNoSpecPrice: 'この型番 × 容量の予想売価が未設定のため、本体の予想利益ではこのパーツを 0 として計算します',
     title: 'ブランド・モデル',
-    intro: 'GPU・PC パーツ入力時のブランドとモデルはここから選択のみ可能です。GPU のモデルに予想売価（人民元・単価）を入れると、未販売の GPU の予想売上と予想利益を算出します。その他のパーツは対象外です。',
+    intro: 'GPU・PC パーツ入力時のブランドとモデル（メモリは容量も）はここから選択のみ可能です。GPU はモデルごと、メモリはモデル × 容量ごとに予想売価（人民元・単価）を入れると、未販売品の予想売上と予想利益を算出します。その他のパーツは対象外です。',
     brands: 'ブランド',
     models: 'モデル',
     brandName: 'ブランド名',
@@ -361,7 +365,7 @@ export default {
     expectedHint: 'モデルの予想売価で売れた場合の利益（「ブランド・モデル」で設定）',
     expectedDeviceHint: '販売済みパーツは実売価、未販売はモデルの予想売価で計算した PC 全体の予想利益',
     noPriceHint: 'このモデルには予想売価がありません。「ブランド・モデル」で設定してください',
-    missingParts: '予想売価が分からない未販売の GPU が {n} 枚あります（モデル未選択または売価未設定）。予想利益では売上 0 として計算しています',
+    missingParts: '予想売価が分からない未販売の GPU / メモリが {n} 点あります（モデル・容量未選択または売価未設定）。予想利益では売上 0 として計算しています',
     missingShort: '{n} 点不足',
     partExpected: '予想売価 {amount}（モデル単価 × 数量）',
     partNoPrice: 'このモデルには予想売価がないため、PC 全体の予想利益ではこのパーツを 0 として計算します',

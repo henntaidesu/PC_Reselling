@@ -233,15 +233,20 @@ RESTRICT），**不存名字**——用户名和显示名都能改，存名字�
 「品牌型号」是独立页面（`views/Catalog`，不在系统配置里），规则在 `catalog.py` 的 docstring。
 字典表仍叫 `gpu_brands` / `gpu_models`（只加不改名），但已按 `category` 分类，分类就是部件类型
 （`schema.CATALOG_CATEGORIES`，单卡算 `gpu`），唯一键是 `(category, name)`。型号上的
-`expected_price` 是预计售价（人民币、单件），**只有 `schema.PRICED_CATEGORIES`（目前只有显卡）参与估价**，
-别的类型填了价也不读、也不算缺价，前端经 `/options/enums` 的 `priced_categories` 决定摆不摆价格列。预计利润由 `cards.expected_money` /
+`expected_price` 是预计售价（人民币、单件），**只有 `schema.PRICED_CATEGORIES`（显卡、内存）参与估价**，
+别的类型填了价也不读、也不算缺价，前端经 `/options/enums` 的 `priced_categories` 决定摆不摆价格列。
+其中 `schema.SPEC_PRICED_CATEGORIES`（内存）的价由**型号 × 规格**定（DDR5 + 8GB）：规格（部件的
+`spec`，内存即单条容量）也是字典 `catalog_specs`，但整机详情里是手填的、与字典名字对上（不分大小写）才有价，价在 `catalog_spec_prices` 里按格子填，
+型号自己的 `expected_price` 不读；`catalog.lookup` 要把 `spec` 一起传进去。内存部件可以同款几条合成
+一行记 `quantity`（别的类型恒为 1），售价是这一行的总价，预计售价 = 单价 × 数量。预计利润由 `cards.expected_money` /
 `devices.expected_money` 读的时候现算、不落库，所以改价不用触发任何重算；列表一次序列化很多行，
 调用方把 `catalog.price_map()` 当 `prices` 传进 `serialize`（与 `names` 同一个用法）。
 
 **全站下拉一律只能选、不能输入**：不加 `filterable` / `allow-create`。品牌 / 型号的候选走
 `meta.brandsOf(类型)` / `meta.modelsOf(类型)`，用户要先在「品牌型号」页加好；没有可选项时
 `no-data-text` 用 `catalog.emptyHint` 指过去。货上存的是名字字符串，所以字典里的名字不给改，
-删字典也不动已录的货。
+删字典也不动已录的货。**例外是整机里的非显卡部件**（`DevicePartPanel.vue`）：品牌 / 型号 / 规格都是
+手填的输入框，内存数量是数字框——只有显卡部件（与单卡共用候选）保留下拉。
 
 加一个状态要同时改：`schema.py` 的列表、三个 locale 文件、`webside/src/utils/format.js` 的
 `STATUS_COLOR` 与 `STATUS_ORDER`。少改一处的表现是页面上出现裸 key、排序错位，或标签退回默认色。
@@ -374,7 +379,7 @@ RESTRICT），**不存名字**——用户名和显示名都能改，存名字�
 传给 DetailShell 的插槽里，scoped 够不着，两份页面各抄一遍又必然改漂。字段排法用 `.pd-row`（flex
 折行，宽度由页面的 `.f-*` 给，别拉成等宽两列）或 `.pd-grid`（`--pd-cols` 改列数）；控件一律
 `size="small"`（骨架里抬到 30px）。`.pd-form` 的 13px 字号只给桌面——手机输入框必须 16px，否则 iOS
-聚焦会放大整页。`el-tabs` 只当标签条用，内容区按 `active` 用 `v-if` 渲染：图片组件一挂载就去拉图。
+聚焦会放大整页（平板上仍是 13px，防放大靠 `index.html` 视口里的 `maximum-scale=1`，别删）。`el-tabs` 只当标签条用，内容区按 `active` 用 `v-if` 渲染：图片组件一挂载就去拉图。
 左右分栏（资金与结算）用容器查询看卡片宽，不看屏宽。手机上整块退回可滚动，顶栏 sticky。
 
 新增字段先往常驻的卡片里放，**别把常驻区撑到把标签页卡挤没**——放不下再考虑收进标签页。

@@ -209,7 +209,7 @@ export default {
   partSpec: {
     cpu: '核心 / 频率',
     gpu: '核心编号',
-    ram: '容量 / 规格',
+    ram: '单条容量',
     disk: '容量 / 类型',
     motherboard: '芯片组',
     psu: '功率',
@@ -241,6 +241,7 @@ export default {
     removePart: '删除该部件',
     removePartConfirm: '删除这个部件？挂在它上面的图片会一并删除。',
     blankSlot: '未填写',
+    quantity: '数量',
     partsCount: '部件数',
     soldParts: '已售',
     netIncome: '净收入',
@@ -338,8 +339,11 @@ export default {
     allCardsNote: '全库口径'
   },
   catalog: {
+    newSpec: '新容量，如 16GB',
+    specPriceHint: '这个型号、这个容量单条的预计售价（人民币）',
+    partNoSpecPrice: '这个型号 × 容量还没有预计售价，整台的预计利润里这一件按 0 计',
     title: '品牌型号',
-    intro: '录入显卡、整机部件时的品牌和型号只能从这里选。显卡型号可以填预计售价（人民币、单件），没卖的显卡就按它估预计收入和预计利润；其他部件不估。',
+    intro: '录入显卡、整机部件时的品牌、型号（内存还有容量）只能从这里选。显卡按型号、内存按型号 × 容量填预计售价（人民币、单件），没卖的就按它估预计收入和预计利润；其他部件不估。',
     brands: '品牌',
     models: '型号',
     brandName: '品牌名',
@@ -361,7 +365,7 @@ export default {
     expectedHint: '按型号的预计售价卖掉能赚多少（在「品牌型号」里填价）',
     expectedDeviceHint: '已卖部件按实价、没卖的按型号预计售价，整台卖完的预计利润',
     noPriceHint: '这个型号还没有预计售价，去「品牌型号」页填上',
-    missingParts: '还有 {n} 块没卖的显卡查不到预计售价（没选型号或型号没填价），按 0 收入计入预计利润',
+    missingParts: '还有 {n} 件没卖的显卡 / 内存查不到预计售价（没选型号、容量，或没填价），按 0 收入计入预计利润',
     missingShort: '缺 {n} 件',
     partExpected: '预计售价 {amount}（按型号单价 × 数量）',
     partNoPrice: '这个型号没有预计售价，整台的预计利润里这一件按 0 计',

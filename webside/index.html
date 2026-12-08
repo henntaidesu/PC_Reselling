@@ -2,7 +2,9 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <!-- maximum-scale=1：iOS 聚焦字号 <16px 的输入框会放大整页且不复位。平板（>768px）上的输入框是
+         13~14px，App.vue 那条「手机一律 16px」管不到，靠这里兜底。iOS 10 起双指缩放不受它限制。 -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#0b1220" />
     <title>PC Reselling Manager</title>
     <link rel="icon" type="image/svg+xml" href="/static/logo.svg" />

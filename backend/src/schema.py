@@ -82,9 +82,19 @@ CATALOG_CATEGORIES: List[str] = [
     "gpu", "cpu", "ram", "disk", "motherboard", "psu", "cooler", "case", "other",
 ]
 
-# 哪几类估预计售价 / 预计收入（见 src.catalog）。目前只有显卡：别的部件价钱小、行情散，
+# 哪几类估预计售价 / 预计收入（见 src.catalog）。显卡与内存：别的部件价钱小、行情散，
 # 估了也不准，还会让整机的「缺价」件数一直挂着。要加别的类型往这里加，前端经 /options/enums 拿
-PRICED_CATEGORIES: List[str] = ["gpu"]
+PRICED_CATEGORIES: List[str] = ["gpu", "ram"]
+
+# 其中价钱由「型号 × 规格」两样一起决定的类型：内存的 DDR5 8GB 和 DDR5 32GB 是一个型号、
+# 两个价，单挂在型号上给不出来。这些类型的规格（部件的 spec 一栏）也是字典、只能下拉选
+#（catalog_specs），价格在 catalog_spec_prices 里按格子填，型号自己的 expected_price 不读。
+SPEC_PRICED_CATEGORIES: List[str] = ["ram"]
+
+# 规格字典首次灌入的内容（只在那一类还空着时灌，见 _seed_catalog_specs）。内存的规格是单条容量
+CATALOG_SPEC_SEEDS: Dict[str, List[str]] = {
+    "ram": ["4GB", "8GB", "16GB", "24GB", "32GB", "48GB", "64GB", "96GB", "128GB"],
+}
 
 # 首次按类型建字典时每类灌的品牌（只在那一类还空着时灌，见 _seed_catalog）。原来这份清单
 # 写死在前端 constants/parts.js 里、可以现场输入清单外的值；录入改成只能下拉选之后，
@@ -213,6 +223,42 @@ _TABLES: List[Tuple[str, str]] = [
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
           COMMENT='型号字典，按部件类型分、独立于品牌（RTX 4090 / i9-13900K / DDR5 16GB）。
                    带预计售价，未卖的货据此估预计利润，见 src.catalog'
+        """,
+    ),
+    (
+        "catalog_specs",
+        """
+        CREATE TABLE IF NOT EXISTS catalog_specs (
+            id         INT UNSIGNED NOT NULL AUTO_INCREMENT,
+            category   VARCHAR(24) NOT NULL,
+            name       VARCHAR(128) NOT NULL,
+            sort_order INT NOT NULL DEFAULT 0,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (id),
+            UNIQUE KEY uk_catalog_specs_cat_name (category, name)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+          COMMENT='规格字典（目前只有内存的单条容量），只给 SPEC_PRICED_CATEGORIES 用。
+                   部件的 spec 一栏只能从这里选，见 src.catalog'
+        """,
+    ),
+    (
+        "catalog_spec_prices",
+        """
+        CREATE TABLE IF NOT EXISTS catalog_spec_prices (
+            id             INT UNSIGNED NOT NULL AUTO_INCREMENT,
+            model_id       INT UNSIGNED NOT NULL,
+            spec_id        INT UNSIGNED NOT NULL,
+            expected_price DECIMAL(14,2) NOT NULL COMMENT '预计售价（人民币，单件）',
+            updated_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY (id),
+            UNIQUE KEY uk_catalog_spec_prices (model_id, spec_id),
+            CONSTRAINT fk_spec_prices_model FOREIGN KEY (model_id)
+                REFERENCES gpu_models (id) ON DELETE CASCADE,
+            CONSTRAINT fk_spec_prices_spec FOREIGN KEY (spec_id)
+                REFERENCES catalog_specs (id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+          COMMENT='型号 × 规格的预计售价（DDR5 + 8GB → 单条多少钱）。没填价就没有这一行；
+                   删型号或删规格时随外键一起删，见 src.catalog'
         """,
     ),
     (
@@ -901,6 +947,38 @@ def _migrate_catalog_keys() -> None:
 
 
 _CATALOG_SEEDED_KEY = "schema.catalog_seeded"
+_CATALOG_SPECS_SEEDED_KEY = "schema.catalog_specs_seeded"
+
+
+def _seed_catalog_specs() -> None:
+    """规格字典第一次出现时灌一次：内置的常见容量 + 已录入部件上出现过的规格。
+
+    道理同 _seed_catalog：内存容量改成只能下拉选之后，以前手填的「32GB DDR5-6000」不在字典
+    里就选不中、也查不到价，收进来至少还能看见、能给它填价。只跑一次，之后删掉的不会回来。
+    """
+    if settings_store.get(_CATALOG_SPECS_SEEDED_KEY):
+        return
+    log.info("迁移：规格字典初始化（%s）", " / ".join(SPEC_PRICED_CATEGORIES))
+    with db.transaction() as cur:
+        for category in SPEC_PRICED_CATEGORIES:
+            cur.execute("SELECT COUNT(*) AS c FROM catalog_specs WHERE category = %s", (category,))
+            if int((cur.fetchone() or {}).get("c") or 0):
+                continue
+            for i, name in enumerate(CATALOG_SPEC_SEEDS.get(category, [])):
+                cur.execute(
+                    "INSERT IGNORE INTO catalog_specs (category, name, sort_order) VALUES (%s, %s, %s)",
+                    (category, name, i))
+            # 老值排在内置的后面；INSERT IGNORE 靠 (category, name) 唯一键去重
+            cur.execute(
+                "INSERT IGNORE INTO catalog_specs (category, name, sort_order) "
+                "SELECT DISTINCT part_type, TRIM(spec), 1000 FROM device_parts "
+                "WHERE part_type = %s AND spec IS NOT NULL AND TRIM(spec) <> ''",
+                (category,))
+        cur.execute(
+            "INSERT INTO app_settings (`key`, `value`) VALUES (%s, %s) "
+            "ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)",
+            (_CATALOG_SPECS_SEEDED_KEY, "1"),
+        )
 
 
 def _seed_catalog() -> None:
@@ -1384,6 +1462,7 @@ def init() -> None:
     _migrate_gpu_models_standalone()
     _migrate_catalog_keys()
     _seed_catalog()
+    _seed_catalog_specs()
     _migrate_fund_draws_devices()
     _migrate_card_vram_to_core_no()
     _migrate_platform_column_width()

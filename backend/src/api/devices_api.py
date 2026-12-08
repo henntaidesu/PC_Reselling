@@ -37,10 +37,11 @@ _WRITABLE = [
 ]
 
 # 允许写入 device_parts 的列，顺序即 INSERT / UPDATE 里的顺序。
-# quantity 与 buyer 不在其中：数量恒为 1（同规格的两条内存就是两行，合成一行之后
-# 序列号、成色、卖价都只能记一份），买家一栏则没人填。两列仍留在表里，不动老数据。
+# buyer 不在其中：买家一栏没人填，列留在表里不动老数据。
+# quantity 只在内存上给选（同型号同容量的几条通常成套买、成套卖，拆成几行反而要把
+# 一个套装价硬分开）；别的类型界面上不摆，恒为 1。售价是这一行的总价，含 quantity 件。
 _PART_COLUMNS = [
-    "part_type", "brand", "model", "spec", "serial_no",
+    "part_type", "brand", "model", "spec", "quantity", "serial_no",
     "sale_date", "sale_amount", "sale_currency",
     "domestic_shipping_amount", "domestic_shipping_currency",
     "owner_id", "status", "note", "sort_order",
@@ -48,7 +49,8 @@ _PART_COLUMNS = [
 
 
 class PartPayload(BaseModel):
-    """一个部件。内存 / 硬盘这类一台机器里有好几条的，就提交好几条，条数不限。"""
+    """一个部件。硬盘这类一台机器里有好几条的，就提交好几条，条数不限；同款同容量的
+    内存可以合成一行，记在 quantity 上。"""
 
     # 已存在的部件带上自己的 id，后端据此原地更新而不是删了重建——部件上挂着图片，
     # 换一次 id 就等于把图片连同旧行一起级联删掉。新加的行不带 id。
@@ -57,6 +59,8 @@ class PartPayload(BaseModel):
     brand: Optional[str] = Field(default=None, max_length=64)
     model: Optional[str] = Field(default=None, max_length=128)
     spec: Optional[str] = Field(default=None, max_length=128)
+    # 上限与前端 constants/parts.js 的 RAM_QUANTITIES 一致（工作站 / 服务器板也就 16 个槽）
+    quantity: int = Field(default=1, ge=1, le=16)
     serial_no: Optional[str] = Field(default=None, max_length=128)
 
     sale_date: Optional[dt.date] = None

@@ -274,7 +274,8 @@ html, body { overscroll-behavior: none; }
 body { -webkit-tap-highlight-color: transparent; }
 
 @media (max-width: 768px) {
-  /* iOS 聚焦 <16px 的输入框会强行放大整页且不复位——所有输入类控件手机上一律 16px */
+  /* iOS 聚焦 <16px 的输入框会强行放大整页且不复位——所有输入类控件手机上一律 16px。
+     平板没有这条，防放大靠 index.html 视口的 maximum-scale=1，这里只是手机上的双保险 */
   .el-input__inner, .el-input__wrapper, .el-textarea__inner,
   .el-select__wrapper, .el-select__placeholder {
     font-size: 16px;

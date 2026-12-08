@@ -22,24 +22,41 @@
     </div>
 
     <el-form label-position="top" size="small" class="pcr-form pd-form" @submit.prevent>
-      <!-- 品牌 / 型号按部件类型取「品牌型号」页的字典，只能选、不能现场输入：
-           随手敲的值几台机器之后就是同一个厂商三种写法，按型号估价也对不上 -->
-      <el-form-item :label="t('card.brand')">
-        <el-select v-model="part.brand" clearable :no-data-text="t('catalog.emptyHint')">
-          <el-option v-for="b in brandOptions" :key="b.id" :label="b.name" :value="b.name" />
-        </el-select>
-      </el-form-item>
-      <el-form-item :label="t('card.model')">
-        <el-select v-model="part.model" clearable :no-data-text="t('catalog.emptyHint')">
-          <el-option v-for="m in modelOptions" :key="m.id" :label="m.name" :value="m.name">
-            <span>{{ m.name }}</span>
-            <span v-if="priced && m.expected_price !== null" class="pe-opt-price pcr-mono">{{ cny(m.expected_price) }}</span>
-          </el-option>
-        </el-select>
-      </el-form-item>
-      <!-- 「规格」这一栏各类型填的不是一回事（核心编号 / 容量 / 功率 / 芯片组），标题跟着类型走 -->
+      <!-- 只有显卡的品牌 / 型号取「品牌型号」页的字典、只能选：它跟单卡共用一份候选，按型号
+           估价也靠名字对得上。其余部件直接手填——CPU / 硬盘这些五花八门，先去字典里登记一遍
+           再回来选，录一台机器要来回跑好几趟 -->
+      <template v-if="isGpu">
+        <el-form-item :label="t('card.brand')">
+          <el-select v-model="part.brand" clearable :no-data-text="t('catalog.emptyHint')">
+            <el-option v-for="b in brandOptions" :key="b.id" :label="b.name" :value="b.name" />
+          </el-select>
+        </el-form-item>
+        <el-form-item :label="t('card.model')">
+          <el-select v-model="part.model" clearable :no-data-text="t('catalog.emptyHint')">
+            <el-option v-for="m in modelOptions" :key="m.id" :label="m.name" :value="m.name">
+              <span>{{ m.name }}</span>
+              <span v-if="priced && !specPriced && m.expected_price !== null" class="pe-opt-price pcr-mono">{{ cny(m.expected_price) }}</span>
+            </el-option>
+          </el-select>
+        </el-form-item>
+      </template>
+      <template v-else>
+        <el-form-item :label="t('card.brand')">
+          <el-input v-model="part.brand" />
+        </el-form-item>
+        <el-form-item :label="t('card.model')">
+          <el-input v-model="part.model" />
+        </el-form-item>
+      </template>
+      <!-- 「规格」这一栏各类型填的不是一回事（核心编号 / 容量 / 功率 / 芯片组），标题跟着类型走。
+           内存手填的型号 + 容量与字典里的名字对上（不分大小写）才估得出价 -->
       <el-form-item :label="t(specLabelKey(part.part_type))">
         <el-input v-model="part.spec" />
+      </el-form-item>
+      <!-- 同款几条内存合成一行记数量（售价是这一行的总价）。别的类型不摆数量，恒为 1 -->
+      <el-form-item v-if="isRam" :label="t('device.quantity')">
+        <el-input-number v-model="part.quantity" :min="1" :max="RAM_QUANTITY_MAX" :precision="0"
+          :controls="false" value-on-clear="min" inputmode="numeric" class="pe-qty" />
       </el-form-item>
       <el-form-item :label="t('card.serialNo')">
         <el-input v-model="part.serial_no" autocapitalize="off" autocorrect="off" spellcheck="false" />
@@ -84,7 +101,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Delete, Switch } from '@element-plus/icons-vue'
 import { SELF_USE_STATUSES, cny, todayIso } from '@/utils/format'
-import { hasPartContent, specLabelKey } from '@/constants/parts'
+import { RAM_QUANTITY_MAX, hasPartContent, partTitle, specLabelKey } from '@/constants/parts'
 import { useMetaStore } from '@/stores/meta'
 import { useIsTouch } from '@/composables/useIsMobile'
 import PartTypeTag from './PartTypeTag.vue'
@@ -112,8 +129,10 @@ const { isTouch } = useIsTouch()
 
 const brandOptions = computed(() => meta.brandsOf(props.part.part_type))
 const modelOptions = computed(() => meta.modelsOf(props.part.part_type))
-// 这一类估不估预计售价（目前只有显卡，见后端 schema.PRICED_CATEGORIES）
+// 这一类估不估预计售价（显卡与内存，见后端 schema.PRICED_CATEGORIES）
 const priced = computed(() => (meta.enums.priced_categories || []).includes(props.part.part_type))
+// 价由型号 × 规格一起定（内存），型号下拉上就不摆单价了——它没有单价
+const specPriced = computed(() => meta.isSpecPriced(props.part.part_type))
 
 // 标「未填写」看的是**有没有内容**，不是「要不要提交」——从服务端载入的行即使字段
 // 全空也仍然存在（见 constants/parts.js 里两个函数的分工）
@@ -130,24 +149,24 @@ const swappable = computed(() =>
   props.part.part_type === 'gpu' && Boolean(props.part.id) && !sold.value &&
   !['received', 'paid'].includes(props.part.status)
 )
-const title = computed(() =>
-  [props.part.brand, props.part.model, props.part.spec].filter(Boolean).join(' ') || '—'
-)
+const title = computed(() => partTitle(props.part))
+
+const isGpu = computed(() => props.part.part_type === 'gpu')
+const isRam = computed(() => props.part.part_type === 'ram')
 
 // 填了售价、出售日期还空着就补上今天；为什么、以及为什么挂在输入事件上，见显卡详情的同名函数
 function setSaleAmount(v) {
   props.part.sale_amount = v
   if (v !== null && v !== undefined && v !== '' && !props.part.sale_date) props.part.sale_date = todayIso()
 }
-// 这一件的预计售价，直接按字典现算：选完型号马上看得到，不用等自动保存回来。名字按小写比，
-// 与后端 catalog.lookup 一致
+// 这一件的预计售价，直接按字典现算：选完型号（内存再加容量）马上看得到，不用等自动保存
+// 回来。查法与后端 catalog.lookup 一致（meta.expectedPriceOf）
 const expectHint = computed(() => {
   if (!priced.value || sold.value || SELF_USE_STATUSES.has(props.part.status) || !props.part.model) return ''
-  const name = String(props.part.model).trim().toLowerCase()
-  const hit = modelOptions.value.find((m) => m.name.trim().toLowerCase() === name)
-  if (!hit || hit.expected_price === null) return t('catalog.partNoPrice')
+  const price = meta.expectedPriceOf(props.part.part_type, props.part.model, props.part.spec)
+  if (price === null) return t(specPriced.value ? 'catalog.partNoSpecPrice' : 'catalog.partNoPrice')
   const qty = Number(props.part.quantity) || 1
-  return t('catalog.partExpected', { amount: cny(hit.expected_price * qty) })
+  return t('catalog.partExpected', { amount: cny(price * qty) })
 })
 // 日元售价回不回流资金池、回到谁那里。条件与后端 funds._sale_return 一致：日元、有出售
 // 日期、有归属人（部件自己的，没填跟随整机）
@@ -165,6 +184,8 @@ const saleReturnHint = computed(() => {
 .pe-title { font-size: 15px; color: #e6edf7; font-weight: 500; }
 .pe-net { font-size: 12px; }
 .pe-opt-price { float: right; margin-left: 16px; color: #8a94a6; font-size: 12px; }
+.pe-qty { width: 100%; }
+.pe-qty :deep(.el-input__inner) { text-align: left; }
 .pe-swap { margin-left: auto; }
 .pe-del { margin-left: auto; }
 .pe-swap + .pe-del { margin-left: 0; }

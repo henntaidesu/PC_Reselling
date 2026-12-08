@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-"""枚举与字典：状态、分类、币种、品牌、型号（含预计售价）、购买平台，以及归属人 / 出资人的候选。
+"""枚举与字典：状态、分类、币种、品牌、型号（含预计售价）、规格（内存容量与它的价表）、购买平台，
+以及归属人 / 出资人的候选。
 
 枚举的中日英三套文案在**前端** i18n 里，后端只发 key。理由：加一门语言不该需要
 改后端并重启；而后端发中文、前端再翻译，等于同一份文案维护两遍。
@@ -19,6 +20,7 @@ from src.schema import (
     CARD_STATUSES,
     CATALOG_CATEGORIES,
     PRICED_CATEGORIES,
+    SPEC_PRICED_CATEGORIES,
     CURRENCIES,
     DEVICE_PART_TYPES,
     FUND_DRAW_CATEGORIES,
@@ -56,6 +58,19 @@ class ModelPricePayload(BaseModel):
     expected_price: Optional[Decimal] = Field(default=None, ge=0, max_digits=14, decimal_places=2)
 
 
+class SpecPayload(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+    category: str = "ram"
+    sort_order: int = 0
+
+
+class SpecPricePayload(BaseModel):
+    """型号 × 规格这一格的预计售价；None 表示清掉这一格。"""
+    model_id: int = Field(gt=0)
+    spec_id: int = Field(gt=0)
+    expected_price: Optional[Decimal] = Field(default=None, ge=0, max_digits=14, decimal_places=2)
+
+
 def _category(value: str) -> str:
     value = (value or "").strip()
     if value not in CATALOG_CATEGORIES:
@@ -78,6 +93,8 @@ def enums():
         "catalog_categories": CATALOG_CATEGORIES,
         # 其中哪几类估预计售价（目前只有显卡），别的类型在页面上不摆预计售价
         "priced_categories": PRICED_CATEGORIES,
+        # 其中价由型号 × 规格一起定的（内存）：规格只能下拉选，价在「品牌型号」页按格子填
+        "spec_priced_categories": SPEC_PRICED_CATEGORIES,
         # 购买平台不在这里：它已经是字典表，走 /options/platforms
         "currencies": CURRENCIES,
         "fund_sources": FUND_SOURCES,
@@ -170,6 +187,80 @@ def delete_model(model_id: int):
     return {"ok": True}
 
 
+def _spec_category(value: str) -> str:
+    value = _category(value)
+    if value not in SPEC_PRICED_CATEGORIES:
+        raise HTTPException(status_code=400, detail=f"这一类没有规格字典：{value}")
+    return value
+
+
+@router.get("/specs")
+def list_specs():
+    """全部规格（目前只有内存容量），带 category，前端经 meta.specsOf 按类型取。"""
+    return {
+        "items": db.query(
+            "SELECT id, category, name, sort_order FROM catalog_specs ORDER BY category, sort_order, id"
+        )
+    }
+
+
+@router.post("/specs")
+def create_spec(payload: SpecPayload):
+    name = payload.name.strip()
+    category = _spec_category(payload.category)
+    existing = db.query_one(
+        "SELECT id, category, name, sort_order FROM catalog_specs WHERE category = %s AND name = %s",
+        (category, name))
+    if existing:
+        return existing
+    # 排到最后，理由同品牌。容量有天然的大小顺序，但规格不止容量这一种，不在这里猜
+    sort_order = payload.sort_order or int(db.query_scalar(
+        "SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM catalog_specs WHERE category = %s",
+        (category,), default=0) or 0)
+    spec_id = db.insert(
+        "INSERT INTO catalog_specs (category, name, sort_order) VALUES (%s, %s, %s)",
+        (category, name, sort_order))
+    return {"id": spec_id, "category": category, "name": name, "sort_order": sort_order}
+
+
+@router.delete("/specs/{spec_id}")
+def delete_spec(spec_id: int):
+    """只删字典（连同这一列的价格，外键级联），已录的部件上的容量原样留着。"""
+    db.execute("DELETE FROM catalog_specs WHERE id = %s", (spec_id,))
+    return {"ok": True}
+
+
+@router.get("/spec-prices")
+def list_spec_prices():
+    """型号 × 规格的价表，只有填了价的格子。"""
+    rows = db.query("SELECT model_id, spec_id, expected_price FROM catalog_spec_prices")
+    return {"items": [{**r, "expected_price": float(r["expected_price"])} for r in rows]}
+
+
+@router.put("/spec-prices")
+def set_spec_price(payload: SpecPricePayload):
+    """填 / 改 / 清一格。不触发任何重算，理由同 update_model_price。"""
+    model = db.query_one("SELECT category FROM gpu_models WHERE id = %s", (payload.model_id,))
+    spec = db.query_one("SELECT category FROM catalog_specs WHERE id = %s", (payload.spec_id,))
+    if not model or not spec:
+        raise HTTPException(status_code=404, detail="型号或规格不存在")
+    # 跨类型配对（显卡型号 × 内存容量）查价时永远对不上，存进去只是一条死数据
+    if model["category"] != spec["category"]:
+        raise HTTPException(status_code=400, detail="型号与规格不属于同一类")
+    if payload.expected_price is None:
+        db.execute("DELETE FROM catalog_spec_prices WHERE model_id = %s AND spec_id = %s",
+                   (payload.model_id, payload.spec_id))
+    else:
+        db.execute(
+            "INSERT INTO catalog_spec_prices (model_id, spec_id, expected_price) VALUES (%s, %s, %s) "
+            "ON DUPLICATE KEY UPDATE expected_price = VALUES(expected_price)",
+            (payload.model_id, payload.spec_id, payload.expected_price))
+    return {
+        "model_id": payload.model_id, "spec_id": payload.spec_id,
+        "expected_price": float(payload.expected_price) if payload.expected_price is not None else None,
+    }
+
+
 @router.get("/models/stock")
 def model_stock(category: str = Query(...)):
     """某一类下每个型号**手上还没处理**的货：几件、单卡的成本合计。
@@ -177,13 +268,17 @@ def model_stock(category: str = Query(...)):
     「品牌型号」页拿它和预计售价现算预计收入 / 预计利润——价格边敲边算，不必每敲一位
     就请求一次。单卡有自己的成本，能估利润；整机里的部件没有单件成本（总价不往部件上摊，
     见 src.devices），只算件数与预计收入。草稿不算。名字按小写归并，与 catalog.lookup 一致。
+    按规格定价的类型（内存）另给 ``specs``：这个型号下每种规格各几件（小写名字 → 件数，
+    没选规格的记在空串下），页面按格子里的价逐个乘。
     """
     category = _category(category)
+    by_spec = category in SPEC_PRICED_CATEGORIES
     stock: Dict[str, Dict[str, Any]] = {}
 
     def slot(model: Any) -> Dict[str, Any]:
         return stock.setdefault(str(model).strip().lower(), {
             "cards": 0, "parts": 0, "cards_cost_cny": Decimal("0"), "cards_cost_incomplete": False,
+            "specs": {},
         })
 
     if category == "gpu":
@@ -200,14 +295,19 @@ def model_stock(category: str = Query(...)):
             else:
                 item["cards_cost_cny"] += Decimal(str(cost))
     for row in db.query(
-        "SELECT p.model, p.quantity, p.sale_amount, p.status FROM device_parts p "
+        "SELECT p.model, p.spec, p.quantity, p.sale_amount, p.status FROM device_parts p "
         "JOIN devices d ON d.id = p.device_id "
         "WHERE d.is_draft = 0 AND p.part_type = %s AND p.model IS NOT NULL AND TRIM(p.model) <> ''",
         (category,),
     ):
         if cards.is_settled(row):
             continue
-        slot(row["model"])["parts"] += int(row.get("quantity") or 1)
+        item = slot(row["model"])
+        qty = int(row.get("quantity") or 1)
+        item["parts"] += qty
+        if by_spec:
+            spec = str(row.get("spec") or "").strip().lower()
+            item["specs"][spec] = item["specs"].get(spec, 0) + qty
 
     return {"items": {
         key: {
@@ -215,6 +315,7 @@ def model_stock(category: str = Query(...)):
             "parts": v["parts"],
             # 缺汇率的卡成本折不出来：合计给 None，页面显示「—」而不是一个偏低的成本
             "cards_cost_cny": None if v["cards_cost_incomplete"] else float(v["cards_cost_cny"]),
+            "specs": v["specs"],
         }
         for key, v in stock.items()
     }}

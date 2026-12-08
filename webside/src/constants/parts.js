@@ -62,3 +62,12 @@ export function isBlankPart(part) {
 export function specLabelKey(partType) {
   return 'partSpec.' + (SPEC_LABEL_TYPES.includes(partType) ? partType : 'other')
 }
+
+// 内存一行合几条。上限与后端 PartPayload.quantity 的 le 一致，两边一起改
+export const RAM_QUANTITY_MAX = 16
+
+// 部件在列表 / 编辑区标题上的名字。合了几条的内存带上「×N」，不然 2 条 16GB 看着像 1 条
+export function partTitle(part) {
+  const name = [part.brand, part.model, part.spec].filter(Boolean).join(' ') || '—'
+  return part.quantity > 1 ? `${name} ×${part.quantity}` : name
+}
