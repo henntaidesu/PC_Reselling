@@ -3,7 +3,7 @@
        账号（meta.people），值是用户 id——改名不影响已经选上的（见后端 src/people.py）。
        不能现敲新名字：人要先在「系统配置 → 用户」里建好。
        清空 = 未指定；部件上清空 = 跟随整机，由调用方用 placeholder 说清楚是谁。 -->
-  <el-select :model-value="modelValue" filterable clearable
+  <el-select :model-value="modelValue" clearable
     :placeholder="placeholder || t('owner.none')" @update:model-value="onPick">
     <el-option v-for="p in options" :key="p.id" :label="p.name" :value="p.id">
       <span>{{ p.name }}</span>

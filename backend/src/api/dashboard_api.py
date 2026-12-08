@@ -22,7 +22,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, Query
 
-from src import cards, db
+from src import cards, catalog, db, people
 from src.auth import require_auth
 from src.cards import SOLD_STATUSES
 from src.schema import CARD_STATUSES
@@ -230,7 +230,8 @@ def summary(
 def recent(limit: int = Query(default=8, ge=1, le=50)):
     rows = db.query("SELECT * FROM cards WHERE is_draft = 0 ORDER BY created_at DESC, id DESC LIMIT %s", (limit,))
     media_map = cards.load_media([r["id"] for r in rows])
-    return {"items": [cards.serialize(r, media_map.get(r["id"], [])) for r in rows]}
+    names, prices = people.names(), catalog.price_map()
+    return {"items": [cards.serialize(r, media_map.get(r["id"], []), names, prices) for r in rows]}
 
 
 @router.get("/top-models")

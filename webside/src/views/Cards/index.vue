@@ -6,7 +6,9 @@
 
     <!-- 统计模块：随下方筛选联动，覆盖整个筛选结果（不只当前页），显卡与整机合计。
          手机端不展示——几张卡两列排下来要划掉大半屏才看得到表格。
-         只给成本 / 收入 / 利润三个金额，按「万」取整；件数不单列（列表底下的分页就有总数）。 -->
+         顺序是 总收入 / 预计收入 / 预计利润 / 总利润（总成本不单列，利润里已经减掉了），
+         预计的两张单独成卡、不掺进实际的数里，完整金额取整到元；
+         件数不单列（列表底下的分页就有总数）。 -->
     <el-card v-if="!isMobile" class="stats-card" shadow="never">
       <div v-loading="statsLoading">
         <div class="stat-row">
@@ -75,14 +77,14 @@
           <StatusSelect v-model="filters.status" multiple collapse-tags :placeholder="t('card.status')"
             :options="facetValues('status', filters.status)" :counts="facetCounts('status')"
             clearable class="f-status" @change="reload" />
-          <el-select v-model="filters.brand" :placeholder="t('card.brand')" clearable filterable class="f-brand" @change="reload">
+          <el-select v-model="filters.brand" :placeholder="t('card.brand')" clearable class="f-brand" @change="reload">
             <el-option v-for="o in facetOptions('brand', filters.brand)" :key="o.value" :label="o.value" :value="o.value">
               <FacetLabel :label="o.value" :count="o.count" />
             </el-option>
           </el-select>
           <!-- 型号：显卡单品与整机部件合在一起数。整机本身没有型号，所以类型没选「整机」时
                命中的是那个部件，单独列成一行（后端 _select） -->
-          <el-select v-model="filters.model" :placeholder="t('card.model')" clearable filterable class="f-model" @change="reload">
+          <el-select v-model="filters.model" :placeholder="t('card.model')" clearable class="f-model" @change="reload">
             <el-option v-for="o in facetOptions('model', filters.model)" :key="o.value" :label="o.value" :value="o.value">
               <FacetLabel :label="o.value" :count="o.count" />
             </el-option>
@@ -96,7 +98,7 @@
           <!-- 归属人：货是谁的，也是钱从谁的池里扣。整机里有部件单独归别人时，按那个人筛
                也会出这台整机（见 inventory_api._device_item 的 owners）。「未指定」挑出
                没设归属人、也就没走资金池的那些。 -->
-          <el-select v-model="filters.owner" multiple collapse-tags clearable filterable
+          <el-select v-model="filters.owner" multiple collapse-tags clearable
             :placeholder="t('owner.label')" class="f-owner" @change="reload">
             <el-option v-for="o in facetOptions('owner', filters.owner)" :key="o.value"
               :label="ownerLabel(o.value)" :value="o.value">
@@ -298,7 +300,7 @@
               <b class="pcr-mono">{{ row.sale_date }}</b>
             </div>
           </div>
-          <div v-else class="m-metrics">
+          <div v-else class="m-metrics m-metrics--3">
             <div class="m-metric">
               <span class="m-label">{{ t('card.cost') }}</span>
               <b class="pcr-mono">{{ money(row.cost_total_cny) }}</b>
@@ -307,7 +309,13 @@
               <span class="m-sub pcr-mono pcr-dim">{{ money(row.cost_total_jpy, jpy) }}</span>
             </div>
             <div class="m-metric">
-              <span class="m-label">{{ t('card.profit') }}</span>
+              <span class="m-label">{{ t('catalog.expectedProfit') }}</span>
+              <b class="pcr-mono" :class="profitClass(row.expected_profit_cny)">
+                {{ hasExpected(row) ? money(row.expected_profit_cny) : '—' }}
+              </b>
+            </div>
+            <div class="m-metric">
+              <span class="m-label">{{ t('catalog.actualProfit') }}</span>
               <b class="pcr-mono" :class="profitClass(row.profit_cny)">
                 {{ money(row.profit_cny) }}
                 <el-icon v-if="row.incomplete" class="warn-icon"><WarningFilled /></el-icon>
@@ -492,12 +500,25 @@
             <span class="pcr-mono">{{ money(row.sale_cny) }}</span>
           </template>
         </el-table-column>
-        <el-table-column :label="t('card.profit')" width="150" align="right">
+        <!-- 预计利润单独一列，不和实际利润挤在一格里：已经卖完的货这一格空着，看实际利润那列 -->
+        <el-table-column :label="t('catalog.expectedProfit')" width="130" align="right">
+          <template #header>
+            <el-tooltip :content="t('catalog.expectedHint')">
+              <span class="net-profit-head">{{ t('catalog.expectedProfit') }}</span>
+            </el-tooltip>
+          </template>
+          <template #default="{ row }">
+            <span v-if="hasExpected(row)" class="pcr-mono" :class="profitClass(row.expected_profit_cny)">
+              {{ money(row.expected_profit_cny) }}
+            </span>
+          </template>
+        </el-table-column>
+        <el-table-column :label="t('catalog.actualProfit')" width="150" align="right">
           <template #header>
             <!-- 这一列是净利润：收入减掉的成本里含国际运费与国内运费。表头标一下，
                  免得被当成「售价 − 购入价」的毛利去对账。 -->
             <el-tooltip :content="t('card.netProfitHint')">
-              <span class="net-profit-head">{{ t('card.profit') }}</span>
+              <span class="net-profit-head">{{ t('catalog.actualProfit') }}</span>
             </el-tooltip>
           </template>
           <template #default="{ row }">
@@ -663,7 +684,7 @@ import {
   WarningFilled
 } from '@element-plus/icons-vue'
 import { cardsApi, devicesApi, importApi, inventoryApi } from '@/api'
-import { cny, firstImage, jpy, profitClass, wan } from '@/utils/format'
+import { cny, firstImage, jpy, profitClass, wholeMoney } from '@/utils/format'
 import { ElMessage } from '@/utils/notify'
 import { useIsCompact, useIsMobile, useIsTouch } from '@/composables/useIsMobile'
 import { usePlatforms } from '@/composables/usePlatforms'
@@ -830,7 +851,8 @@ function openPart(part) {
 const emptyStats = () => ({
   total: 0, cards: 0, devices: 0, parts: 0, in_stock: 0, settled: 0,
   total_cost_cny: 0, total_cost_jpy: 0, total_revenue_cny: 0, total_profit_cny: 0,
-  recovery: null, incomplete: 0
+  recovery: null, incomplete: 0,
+  expected_pending_cny: 0, expected_profit_cny: 0, expected_missing: 0
 })
 const stats = ref(emptyStats())
 const statsLoading = ref(false)
@@ -838,34 +860,43 @@ const statsLoading = ref(false)
 const { platformLabel } = usePlatforms()
 
 // 顶部统计卡。顺序固定：先数量、后金额，颜色跟着指标走，不随数值变化重排
-// 金额按「万」取整（format.wan），精确值放进悬浮提示
+// 金额写完整、取整到元（format.wholeMoney）
 const statCards = computed(() => {
   const s = stats.value
   const profit = s.total_profit_cny
+  // 预计利润（后端 inventory_api.stats）：已收回 + 预计收入（没卖的货按预计售价能收回的钱）− 总成本。
+  // 预计的两张单独成卡，实际的收入 / 利润里不掺任何预计数——混在一起就分不清哪些钱是真到手的
+  const expected = s.expected_profit_cny
   return [
-    {
-      key: 'cost',
-      label: t('dashboard.totalCost'),
-      value: wan(s.total_cost_cny),
-      // 与列表里每一行同样的处理：日元是参考口径，压在主数字下面
-      sub: wan(s.total_cost_jpy, 'JPY'),
-      hint: `${cny(s.total_cost_cny)} / ${jpy(s.total_cost_jpy)}`,
-      icon: 'Coin',
-      color: '#F56C6C'
-    },
     {
       key: 'revenue',
       label: t('dashboard.totalRevenue'),
-      value: wan(s.total_revenue_cny),
-      hint: cny(s.total_revenue_cny),
+      value: wholeMoney(s.total_revenue_cny),
       icon: 'Money',
       color: '#38bdf8'
     },
     {
+      // 没卖的货按型号预计售价还能收回多少（查不到价的按 0，件数在卡片下面另报）
+      key: 'expected-revenue',
+      label: t('catalog.expectedRevenue'),
+      value: wholeMoney(s.expected_pending_cny),
+      hint: t('catalog.expectedRevenueHint'),
+      icon: 'Wallet',
+      color: '#a78bfa'
+    },
+    {
+      key: 'expected-profit',
+      label: t('catalog.expectedProfit'),
+      value: wholeMoney(expected),
+      hint: `${wholeMoney(s.total_revenue_cny)} + ${wholeMoney(s.expected_pending_cny)} − ${wholeMoney(s.total_cost_cny)} = ${wholeMoney(expected)}`,
+      icon: 'DataLine',
+      color: '#a78bfa',
+      valueClass: profitClass(expected)
+    },
+    {
       key: 'profit',
       label: t('dashboard.totalProfit'),
-      value: wan(profit),
-      hint: cny(profit),
+      value: wholeMoney(profit),
       icon: 'TrendCharts',
       color: profit > 0 ? '#67C23A' : profit < 0 ? '#F56C6C' : '#409EFF',
       valueClass: profitClass(profit)
@@ -878,6 +909,11 @@ const statCards = computed(() => {
 // 警告图标标着，不靠破折号传达。
 function money(value, fmt = cny) {
   return value === null || value === undefined ? '' : fmt(value)
+}
+
+// 预计利润（按型号预计售价，见后端 src/catalog.py）只给没处理完、估得出来的顶层行
+function hasExpected(row) {
+  return row.kind !== 'part' && !row.settled && row.expected_profit_cny !== null && row.expected_profit_cny !== undefined
 }
 
 
@@ -1232,8 +1268,13 @@ onActivated(() => {
 
 /* 顶部统计卡（与 FreeMarket_Manager 库存页同一套版式） */
 .stats-card { margin-bottom: 16px; border-radius: 8px; }
-/* 三张金额卡一排 */
-.stat-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+/* 四张金额卡一排：总收入 / 预计收入 / 预计利润 / 总利润 */
+.stat-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+/* 紧凑宽度（iPad 竖屏内容区约 700px）四张摆一排每张不到 170px，「￥-164,672」这种完整金额会被挤折行。
+   两列：收入两张一行，利润两张一行 */
+@media (min-width: 769px) and (max-width: 1200px) {
+  .stat-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .stats-warn {
   display: flex;
   align-items: center;
@@ -1418,6 +1459,7 @@ onActivated(() => {
 /* 三个数都用等宽数字：三列上下对不齐的话，扫一眼看不出哪个大 */
 .m-metric b { font-size: 15px; font-weight: 600; color: #e6edf7; }
 .m-metric .m-sub { font-size: 11px; }
+.m-metrics--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
 .m-foot {
   display: flex;

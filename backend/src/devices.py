@@ -38,7 +38,7 @@ import logging
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Dict, List, Optional, Tuple
 
-from src import db, people
+from src import catalog, db, people
 from src.fx import FxError, get_rate
 # 金额换算与序列化的口径必须和显卡完全一致，共用同一份实现而不是再抄一遍：
 # 抄一份的下场是某天只改了其中一处，两个页面的合计从此对不上。
@@ -252,9 +252,57 @@ def compute_money(device: Dict[str, Any], parts: List[Dict[str, Any]]) -> Dict[s
     }
 
 
+def part_expected_sale(part: Dict[str, Any], prices: catalog.PriceMap) -> Optional[Decimal]:
+    """这一行没处理的部件按型号预计售价能卖多少（单价 × 数量）。处理完的、不估价的类型、
+    查不到价的都给 None。"""
+    if is_settled(part) or not catalog.is_priced(part.get("part_type")):
+        return None
+    price = catalog.lookup(prices, part.get("part_type"), part.get("model"))
+    return None if price is None else price * int(part.get("quantity") or 1)
+
+
+def expected_money(parts: List[Dict[str, Any]], money: Dict[str, Any],
+                   prices: catalog.PriceMap) -> Dict[str, Any]:
+    """整台按预计售价卖完能赚多少（口径见 src.catalog）。
+
+    已卖的部件用实际售价，没处理的显卡部件按型号预计售价 × 数量（别的类型不估，见
+    catalog.PRICED_CATEGORIES），自用的没有收入。没处理却查不到预计售价的显卡按 0 收入计入——与库存页总利润同一个口径（inventory_api.stats），只会偏
+    保守、不会虚高；缺几件由 ``expected_missing`` 报给页面标出来，别让人把它当成完整的估算。
+    """
+    out: Dict[str, Any] = {
+        "expected_sale_cny": None, "expected_profit_cny": None,
+        # 没处理的部件里查得到价的那几件按预计售价能收回多少（库存页总利润要单独加它）
+        "expected_pending_cny": None, "expected_missing": 0,
+    }
+    if money["settled"] or not parts:
+        return out
+    revenue = _dec(money["sale_cny"]) or _ZERO
+    pending = _ZERO
+    missing = 0
+    for part in parts:
+        if is_settled(part) or not catalog.is_priced(part.get("part_type")):
+            continue
+        value = part_expected_sale(part, prices)
+        if value is None:
+            missing += 1
+        else:
+            pending += value
+    revenue += pending
+    out["expected_pending_cny"] = _float(pending)
+    out["expected_missing"] = missing
+    # incomplete = 某处缺汇率：已卖部件的收入或成本不准，估出来的也不准
+    if money["incomplete"]:
+        return out
+    out["expected_sale_cny"] = _float(revenue)
+    if money["cost_total_cny"] is not None:
+        out["expected_profit_cny"] = _float(revenue - Decimal(str(money["cost_total_cny"])))
+    return out
+
+
 # ── 序列化 ──────────────────────────────────────────────────────────────── #
 
-def serialize_part(row: Dict[str, Any], names: Optional[Dict[int, str]] = None) -> Dict[str, Any]:
+def serialize_part(row: Dict[str, Any], names: Optional[Dict[int, str]] = None,
+                   prices: Optional[catalog.PriceMap] = None) -> Dict[str, Any]:
     out: Dict[str, Any] = dict(row)
     # 部件自己的归属人（None = 跟随整机，不在这里回退），名字现查，理由见 cards.serialize
     out["owner"] = people.name_of(row.get("owner_id"), names)
@@ -265,15 +313,19 @@ def serialize_part(row: Dict[str, Any], names: Optional[Dict[int, str]] = None) 
         out[key] = float(value) if value is not None else None
     out["quantity"] = int(row.get("quantity") or 1)
     out["money"] = part_money(row)
+    out["money"]["expected_sale_cny"] = _float(part_expected_sale(
+        row, catalog.price_map() if prices is None else prices))
     return out
 
 
 def serialize(row: Dict[str, Any], parts: Optional[List[Dict[str, Any]]] = None,
-              names: Optional[Dict[int, str]] = None) -> Dict[str, Any]:
+              names: Optional[Dict[int, str]] = None,
+              prices: Optional[catalog.PriceMap] = None) -> Dict[str, Any]:
     """数据库行 → API 响应。Decimal / date 都不是 JSON 原生类型，必须显式转。
-    ``owner`` 换成归属人现在的显示名，``names`` 的用法同 cards.serialize。"""
+    ``owner`` 换成归属人现在的显示名，``names`` / ``prices`` 的用法同 cards.serialize。"""
     parts = parts or []
     names = people.names() if names is None else names
+    prices = catalog.price_map() if prices is None else prices
     out: Dict[str, Any] = dict(row)
     for key in ("purchase_date", "purchase_fx_date", "created_at", "updated_at"):
         out[key] = _iso(row.get(key))
@@ -286,7 +338,8 @@ def serialize(row: Dict[str, Any], parts: Optional[List[Dict[str, Any]]] = None,
     out.pop("pool_confirmed_at", None)
     out["owner"] = people.name_of(row.get("owner_id"), names)
     out["money"] = compute_money(row, parts)
-    out["parts"] = [serialize_part(p, names) for p in parts]
+    out["money"].update(expected_money(parts, out["money"], prices))
+    out["parts"] = [serialize_part(p, names, prices) for p in parts]
     return out
 
 

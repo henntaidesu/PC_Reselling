@@ -98,54 +98,6 @@
       </el-row>
     </template>
 
-    <!-- ── 品牌 / 型号 ───────────────────────────────────────────────── -->
-    <template v-else-if="activeTab === 'dict'">
-      <el-row :gutter="16">
-        <el-col :xs="24" :md="10">
-          <el-card shadow="never" class="pane-card">
-            <template #header>
-              {{ t('settings.brands') }}
-              <span class="pcr-dim head-count">{{ meta.brands.length }}</span>
-            </template>
-            <div class="add-row">
-              <el-input v-model="newBrand" @keyup.enter="addBrand" />
-              <el-button type="primary" :icon="Plus" @click="addBrand" />
-            </div>
-            <el-table :data="meta.brands" size="small" max-height="420">
-              <el-table-column prop="name" :label="t('settings.brandName')" />
-              <el-table-column width="60">
-                <template #default="{ row }">
-                  <el-button size="small" text type="danger" :icon="Delete" @click="removeBrand(row)" />
-                </template>
-              </el-table-column>
-              <template #empty><span class="pcr-dim">{{ t('common.noData') }}</span></template>
-            </el-table>
-          </el-card>
-        </el-col>
-        <el-col :xs="24" :md="14">
-          <el-card shadow="never" class="pane-card">
-            <template #header>
-              {{ t('settings.models') }}
-              <span class="pcr-dim head-count">{{ meta.models.length }}</span>
-            </template>
-            <div class="add-row">
-              <el-input v-model="newModel" @keyup.enter="addModel" />
-              <el-button type="primary" :icon="Plus" @click="addModel" />
-            </div>
-            <el-table :data="meta.models" size="small" max-height="420">
-              <el-table-column prop="name" :label="t('settings.modelName')" />
-              <el-table-column width="60">
-                <template #default="{ row }">
-                  <el-button size="small" text type="danger" :icon="Delete" @click="removeModel(row)" />
-                </template>
-              </el-table-column>
-              <template #empty><span class="pcr-dim">{{ t('common.noData') }}</span></template>
-            </el-table>
-          </el-card>
-        </el-col>
-      </el-row>
-    </template>
-
     <!-- ── 购买平台 ──────────────────────────────────────────────────── -->
     <template v-else-if="activeTab === 'platform'">
       <el-card shadow="never" class="pane-card form-pane">
@@ -171,7 +123,7 @@
         <template #header>{{ t('settings.importTitle') }}</template>
         <el-form label-position="top">
           <el-form-item :label="t('settings.shipPref')">
-            <el-select v-model="shipPref" filterable :disabled="!auth.isAdmin" style="width: 220px"
+            <el-select v-model="shipPref" :disabled="!auth.isAdmin" style="width: 220px"
               @change="saveShipPref">
               <el-option v-for="p in PREFECTURES" :key="p.code" :label="p.name" :value="p.code" />
             </el-select>
@@ -404,7 +356,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
-import { Coin, Collection, Connection, Delete, Picture, Plus, Refresh, Shop, User, UserFilled } from '@element-plus/icons-vue'
+import { Coin, Connection, Delete, Picture, Plus, Refresh, Shop, User, UserFilled } from '@element-plus/icons-vue'
 import { authApi, importApi, optionsApi, ssoApi, systemApi, usersApi } from '@/api'
 import { PREFECTURES } from '@/constants/prefectures'
 import { useIsCompact, useIsMobile } from '@/composables/useIsMobile'
@@ -429,7 +381,6 @@ const { isMobile } = useIsMobile()
 const ALL_SECTIONS = [
   { name: 'hosting', labelKey: 'settings.tabImageHosting', icon: Picture },
   { name: 'db', labelKey: 'settings.tabDatabase', icon: Coin, adminOnly: true },
-  { name: 'dict', labelKey: 'settings.tabDict', icon: Collection },
   { name: 'platform', labelKey: 'settings.tabPlatform', icon: Shop },
   { name: 'users', labelKey: 'settings.tabUsers', icon: UserFilled, adminOnly: true },
   { name: 'sso', labelKey: 'settings.tabSso', icon: Connection, adminOnly: true },
@@ -442,7 +393,7 @@ const SECTIONS = computed(() => ALL_SECTIONS.filter((s) => !s.adminOnly || auth.
 const activeTab = ref(SECTIONS.value.some((s) => s.name === route.query.tab) ? route.query.tab : 'hosting')
 
 // 每块的数据只在第一次点开时拉一次，切回来不重复请求
-// 品牌 / 型号 / 平台在 meta.ensure() 里已经一次带回，这里只管另外几块
+// 购买平台在 meta.ensure() 里已经一次带回，这里只管另外几块（品牌 / 型号有自己的页面，见 views/Catalog）
 const loaded = reactive({ hosting: false, db: false, users: false, sso: false, platform: false })
 function ensureSection(name) {
   if (name === 'hosting' && !loaded.hosting) { loaded.hosting = true; loadHosting() }
@@ -550,33 +501,6 @@ async function saveShipPref(v) {
     await importApi.saveSettings({ ship_pref: v })
     ElMessage.success(t('common.saved'))
   } catch { await loadImportSettings() }
-}
-
-// ---- 品牌 / 型号（两者相互独立）----
-const newBrand = ref('')
-const newModel = ref('')
-
-async function addBrand() {
-  const name = newBrand.value.trim()
-  if (!name) return
-  await optionsApi.createBrand({ name })
-  newBrand.value = ''
-  await meta.reloadBrands()
-}
-async function removeBrand(b) {
-  await optionsApi.removeBrand(b.id)
-  await meta.reloadBrands()
-}
-async function addModel() {
-  const name = newModel.value.trim()
-  if (!name) return
-  await optionsApi.createModel({ name })
-  newModel.value = ''
-  await meta.reloadModels()
-}
-async function removeModel(row) {
-  await optionsApi.removeModel(row.id)
-  await meta.reloadModels()
 }
 
 // ---- 用户（管理员）----

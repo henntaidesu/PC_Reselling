@@ -76,6 +76,30 @@ DEVICE_PART_TYPES: List[str] = [
 # 与前端 constants/parts.js 的 DEFAULT_PART_TYPES 必须一致——详情页摆的就是这七个槽位。
 REQUIRED_PART_TYPES: List[str] = ["cpu", "gpu", "ram", "disk", "motherboard", "psu", "cooler"]
 
+# 品牌 / 型号字典的分类。就是部件类型：单卡算 gpu，整机部件按自己的 part_type。
+# 顺序即「品牌型号」页的标签页顺序——显卡 / CPU / 内存最常用，排在前面。
+CATALOG_CATEGORIES: List[str] = [
+    "gpu", "cpu", "ram", "disk", "motherboard", "psu", "cooler", "case", "other",
+]
+
+# 哪几类估预计售价 / 预计收入（见 src.catalog）。目前只有显卡：别的部件价钱小、行情散，
+# 估了也不准，还会让整机的「缺价」件数一直挂着。要加别的类型往这里加，前端经 /options/enums 拿
+PRICED_CATEGORIES: List[str] = ["gpu"]
+
+# 首次按类型建字典时每类灌的品牌（只在那一类还空着时灌，见 _seed_catalog）。原来这份清单
+# 写死在前端 constants/parts.js 里、可以现场输入清单外的值；录入改成只能下拉选之后，
+# 清单就得是用户能自己增删的数据，所以搬进了字典表。一律拉丁写法，三种语言下不用翻译。
+CATALOG_BRAND_SEEDS: Dict[str, List[str]] = {
+    "gpu": ["ASUS", "MSI", "GIGABYTE", "ZOTAC", "PALIT", "INNO3D", "COLORFUL", "GALAX", "NVIDIA"],
+    "cpu": ["Intel", "AMD"],
+    "ram": ["Kingston", "Corsair", "G.SKILL", "Crucial", "ADATA", "Samsung", "SK hynix", "Micron", "TEAM"],
+    "disk": ["Samsung", "Western Digital", "Seagate", "KIOXIA", "Crucial", "SanDisk", "Intel", "ADATA"],
+    "motherboard": ["ASUS", "MSI", "GIGABYTE", "ASRock", "BIOSTAR", "COLORFUL"],
+    "psu": ["Seasonic", "Corsair", "Super Flower", "Cooler Master", "Antec", "EVGA", "be quiet!", "Great Wall"],
+    "cooler": ["Thermalright", "Noctua", "DeepCool", "Cooler Master", "Corsair", "be quiet!", "NZXT"],
+    "case": ["Lian Li", "Fractal Design", "NZXT", "Cooler Master", "Corsair", "Antec", "SAMA"],
+}
+
 # 购买平台**不是枚举**，是 source_platforms 字典表（用户在系统配置里自己加）。这份清单
 # 只是首次建库时的初始内容：库里存的就是这几个 key，前端对它们有中日英三套文案；
 # 用户后加的平台没有文案，原样显示名字即可（见 webside 的 usePlatforms）。
@@ -159,13 +183,16 @@ _TABLES: List[Tuple[str, str]] = [
         """
         CREATE TABLE IF NOT EXISTS gpu_brands (
             id         INT UNSIGNED NOT NULL AUTO_INCREMENT,
+            -- 部件类型（CATALOG_CATEGORIES）。表名是只有显卡字典时起的，按惯例不改名
+            category   VARCHAR(24) NOT NULL DEFAULT 'gpu',
             name       VARCHAR(64) NOT NULL,
             sort_order INT NOT NULL DEFAULT 0,
             created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
             PRIMARY KEY (id),
-            UNIQUE KEY uk_gpu_brands_name (name)
+            UNIQUE KEY uk_gpu_brands_cat_name (category, name)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-          COMMENT='品牌字典（华硕/微星/技嘉…），录卡时下拉选，可现场新增'
+          COMMENT='品牌字典，按部件类型分（显卡的华硕 / CPU 的 Intel / 内存的金士顿…）。
+                   录入时只能从这里选，见 src.catalog'
         """,
     ),
     (
@@ -173,16 +200,19 @@ _TABLES: List[Tuple[str, str]] = [
         """
         CREATE TABLE IF NOT EXISTS gpu_models (
             id           INT UNSIGNED NOT NULL AUTO_INCREMENT,
+            category     VARCHAR(24) NOT NULL DEFAULT 'gpu',
             name         VARCHAR(128) NOT NULL,
             -- 已停用：显存那一栏改成了「核心编号」，而核心编号是一张卡一个，
             -- 没有「按型号给默认值」的意义。列按惯例只留不删。
             default_vram VARCHAR(32) NULL,
+            expected_price DECIMAL(14,2) NULL COMMENT '预计售价（人民币，单件）',
             sort_order   INT NOT NULL DEFAULT 0,
             created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
             PRIMARY KEY (id),
-            UNIQUE KEY uk_gpu_models_name (name)
+            UNIQUE KEY uk_gpu_models_cat_name (category, name)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-          COMMENT='型号字典，独立于品牌。型号即芯片名，如 RTX 4090 / RTX 5090。'
+          COMMENT='型号字典，按部件类型分、独立于品牌（RTX 4090 / i9-13900K / DDR5 16GB）。
+                   带预计售价，未卖的货据此估预计利润，见 src.catalog'
         """,
     ),
     (
@@ -752,6 +782,11 @@ _MIGRATIONS: List[Tuple[str, str, str]] = [
     ("device_parts", "owner_id", "owner_id INT UNSIGNED NULL"),
     ("fund_injections", "contributor_id", "contributor_id INT UNSIGNED NULL"),
     ("fund_draws", "contributor_id", "contributor_id INT UNSIGNED NULL"),
+    # 品牌 / 型号字典按部件类型分。存量全是显卡的，默认值就是 gpu；唯一键随之从 name
+    # 换成 (category, name)，由 _migrate_catalog_keys 处理
+    ("gpu_brands", "category", "category VARCHAR(24) NOT NULL DEFAULT 'gpu' AFTER id"),
+    ("gpu_models", "category", "category VARCHAR(24) NOT NULL DEFAULT 'gpu' AFTER id"),
+    ("gpu_models", "expected_price", "expected_price DECIMAL(14,2) NULL"),
 ]
 
 
@@ -798,6 +833,67 @@ def _migrate_gpu_models_standalone() -> None:
     db.execute("ALTER TABLE gpu_models DROP COLUMN brand_id")
     if not _has_index("gpu_models", "uk_gpu_models_name"):
         db.execute("ALTER TABLE gpu_models ADD UNIQUE KEY uk_gpu_models_name (name)")
+
+
+def _migrate_catalog_keys() -> None:
+    """品牌 / 型号字典的唯一键从 ``name`` 换成 ``(category, name)``。
+
+    同一个名字在不同类型下是不同的东西（ASUS 的显卡和 ASUS 的主板各是一条），旧唯一键
+    会让第二条插不进去。必须排在 _migrate_gpu_models_standalone 之后：那个老迁移会把
+    ``uk_gpu_models_name`` 补回来。
+    """
+    for table, old, new in (
+        ("gpu_brands", "uk_gpu_brands_name", "uk_gpu_brands_cat_name"),
+        ("gpu_models", "uk_gpu_models_name", "uk_gpu_models_cat_name"),
+    ):
+        if not _has_index(table, new):
+            log.info("迁移：%s 唯一键改为 (category, name)", table)
+            db.execute(f"ALTER TABLE {table} ADD UNIQUE KEY {new} (category, name)")
+        if _has_index(table, old):
+            db.execute(f"ALTER TABLE {table} DROP INDEX {old}")
+
+
+_CATALOG_SEEDED_KEY = "schema.catalog_seeded"
+
+
+def _seed_catalog() -> None:
+    """字典第一次按类型分时灌一次：内置的常见品牌 + 已录入数据里出现过的品牌和型号。
+
+    录入改成只能下拉选之后，字典里没有的值就选不中了。把现有卡片 / 部件上用过的值
+    全收进来，老数据在下拉里照样显示得出、选得中，不用人一条条补。只跑一次（标记记在
+    app_settings），之后用户删掉哪条都不会被重新塞回来。
+    """
+    if settings_store.get(_CATALOG_SEEDED_KEY):
+        return
+    log.info("迁移：品牌 / 型号字典按部件类型初始化")
+    in_types = ", ".join(["%s"] * len(CATALOG_CATEGORIES))
+    with db.transaction() as cur:
+        for category, names in CATALOG_BRAND_SEEDS.items():
+            cur.execute("SELECT COUNT(*) AS c FROM gpu_brands WHERE category = %s", (category,))
+            if int((cur.fetchone() or {}).get("c") or 0):
+                continue  # 这一类用户已经维护过（老库的显卡品牌），不往里掺
+            for i, name in enumerate(names):
+                cur.execute(
+                    "INSERT IGNORE INTO gpu_brands (category, name, sort_order) VALUES (%s, %s, %s)",
+                    (category, name, i))
+        # 已录入的值：单卡都是显卡，部件按自己的类型。INSERT IGNORE 靠 (category, name)
+        # 唯一键去重（排序规则不分大小写，asus 与 ASUS 算同一条）
+        for table, column in (("gpu_brands", "brand"), ("gpu_models", "model")):
+            cur.execute(
+                f"INSERT IGNORE INTO {table} (category, name) "
+                f"SELECT DISTINCT 'gpu', TRIM({column}) FROM cards "
+                f"WHERE {column} IS NOT NULL AND TRIM({column}) <> ''")
+            cur.execute(
+                f"INSERT IGNORE INTO {table} (category, name) "
+                f"SELECT DISTINCT part_type, TRIM({column}) FROM device_parts "
+                f"WHERE {column} IS NOT NULL AND TRIM({column}) <> '' "
+                f"AND part_type IN ({in_types})",
+                CATALOG_CATEGORIES)
+        cur.execute(
+            "INSERT INTO app_settings (`key`, `value`) VALUES (%s, %s) "
+            "ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)",
+            (_CATALOG_SEEDED_KEY, "1"),
+        )
 
 
 def _migrate_fund_draws_devices() -> None:
@@ -1239,6 +1335,8 @@ def init() -> None:
     for table, column, ddl in _MIGRATIONS:
         _ensure_column(table, column, ddl)
     _migrate_gpu_models_standalone()
+    _migrate_catalog_keys()
+    _seed_catalog()
     _migrate_fund_draws_devices()
     _migrate_card_vram_to_core_no()
     _migrate_platform_column_width()
@@ -1286,7 +1384,7 @@ def _cleanup_stale_drafts() -> None:
 
 
 def _seed() -> None:
-    """首次运行的种子数据：默认管理员 + 购买平台字典。品牌与型号一律由用户手动添加，不预置。"""
+    """首次运行的种子数据：默认管理员 + 购买平台字典。品牌字典另由 _seed_catalog 灌，型号不预置。"""
     from src.security import hash_password
 
     # 平台和品牌不一样，必须预置：库里已有的卡片存的就是 yahoo / mercari / other，

@@ -34,6 +34,16 @@
         <span class="pd-stat-k">{{ t('card.margin') }}</span>
         <b class="pd-stat-v pcr-mono">{{ card.money.profit_margin === null ? '—' : card.money.profit_margin + '%' }}</b>
       </span>
+      <!-- 还没卖：按型号的预计售价估一个利润（「品牌型号」页填价）。型号没填价时显示「—」 -->
+      <el-tooltip v-if="expectOpen" :content="card.money.expected_sale_cny === null ? t('catalog.noPriceHint') : t('catalog.expectedHint')">
+        <span class="pd-stat pd-stat--expect" :class="profitTone(card.money.expected_profit_cny)">
+          <span class="pd-stat-k">{{ t('catalog.expectedProfit') }}</span>
+          <b class="pd-stat-v pcr-mono">{{ cny(card.money.expected_profit_cny) }}</b>
+          <span v-if="card.money.expected_sale_cny !== null" class="pd-stat-sub pcr-mono">
+            {{ t('catalog.expectedSaleShort') }} {{ cny(card.money.expected_sale_cny) }}
+          </span>
+        </span>
+      </el-tooltip>
       <el-tooltip v-if="card.money.incomplete" :content="t('card.incomplete')">
         <span class="pd-flag warn"><el-icon><WarningFilled /></el-icon>{{ t('card.incomplete') }}</span>
       </el-tooltip>
@@ -60,12 +70,13 @@
         <el-form label-position="top" size="small" class="pd-form" @submit.prevent>
           <div class="pd-row">
             <el-form-item :label="t('card.brand')" class="f-brand">
-              <el-select v-model="form.brand" filterable allow-create default-first-option clearable>
+              <!-- 只能从字典里选（显卡类），不能现场输入：字典在「品牌型号」页维护 -->
+              <el-select v-model="form.brand" clearable :no-data-text="t('catalog.emptyHint')">
                 <el-option v-for="b in brands" :key="b.id" :label="b.name" :value="b.name" />
               </el-select>
             </el-form-item>
             <el-form-item :label="t('card.model')" class="f-model">
-              <el-select v-model="form.model" filterable allow-create default-first-option clearable>
+              <el-select v-model="form.model" clearable :no-data-text="t('catalog.emptyHint')">
                 <el-option v-for="m in models" :key="m.id" :label="m.name" :value="m.name" />
               </el-select>
             </el-form-item>
@@ -222,6 +233,13 @@
                   <span>{{ t('card.profit') }}</span>
                   <b class="pcr-mono" :class="profitClass(card.money.profit_cny)">{{ cny(card.money.profit_cny) }}</b>
                 </div>
+                <template v-if="expectOpen">
+                  <div class="pd-settle-row pd-settle-sum"><span>{{ t('catalog.expectedSale') }}</span><b class="pcr-mono">{{ cny(card.money.expected_sale_cny) }}</b></div>
+                  <div class="pd-settle-row">
+                    <span>{{ t('catalog.expectedProfit') }}</span>
+                    <b class="pcr-mono" :class="profitClass(card.money.expected_profit_cny)">{{ cny(card.money.expected_profit_cny) }}</b>
+                  </div>
+                </template>
               </div>
             </div>
           </div>
@@ -253,7 +271,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Delete, Picture, Switch, WarningFilled } from '@element-plus/icons-vue'
-import { cardsApi, optionsApi, systemApi } from '@/api'
+import { cardsApi, systemApi } from '@/api'
 import { SELF_USE_STATUSES, cny, firstImage, formatRate, jpy, profitClass, todayIso } from '@/utils/format'
 import { ElMessage } from '@/utils/notify'
 import { useAutoSave } from '@/composables/useAutoSave'
@@ -303,8 +321,8 @@ const coverUrl = computed(() => {
   return img.public_url + (img.public_url.includes('?') ? '&' : '?') + 'w=120'
 })
 
-const brands = computed(() => meta.brands)
-const models = computed(() => meta.models)
+const brands = computed(() => meta.brandsOf('gpu'))
+const models = computed(() => meta.modelsOf('gpu'))
 const { platforms } = usePlatforms()
 
 // 顶栏利润药丸的色调：赚了绿、亏了红，算不出来（缺汇率）或刚好持平不上色
@@ -380,7 +398,6 @@ async function doSave() {
   delete payload.id
   const res = await cardsApi.update(form.id, payload)
   card.value = res
-  await persistDict()
 }
 
 function normalize(row) {
@@ -413,17 +430,6 @@ async function load() {
 }
 
 
-async function persistDict() {
-  // 品牌只在「系统配置」里手动维护，这里不把现敲的品牌写进字典（免得污染清单）；
-  // 型号是独立模块，现敲一个新型号会顺手补进型号字典。
-  try {
-    if (form.model && !models.value.some((m) => m.name === form.model)) {
-      await optionsApi.createModel({ name: form.model })
-      meta.reloadModels()
-    }
-  } catch { /* 字典写入失败不影响卡片本身 */ }
-}
-
 // 只传了图、一个字都没改的新卡：它这时还是草稿，离开页面会被当空卡删掉，刚传的图
 // 跟着一起没。所以传完图立刻存一次，把它转正。
 async function onMediaChanged() {
@@ -441,6 +447,10 @@ async function onMediaChanged() {
 
 // ── 置换 ──────────────────────────────────────────────────────────────
 const SOLD = ['received', 'paid']
+// 预计利润只对还没处理的卡有意义（卖了有真实利润、自用的不卖）。看的是上次保存的快照，
+// 与 money 是同一份数据，不会出现「表单改了、数字还是旧的」对不上
+const expectOpen = computed(() =>
+  card.value && card.value.sale_amount === null && !SELF_USE_STATUSES.has(card.value.status))
 const isSoldCard = computed(() =>
   SOLD.includes(card.value?.status) || (card.value?.sale_amount ?? null) !== null)
 const swapVisible = ref(false)

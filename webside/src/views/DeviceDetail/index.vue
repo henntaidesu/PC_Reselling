@@ -33,6 +33,16 @@
         <span class="pd-stat-k">{{ t('device.soldParts') }}</span>
         <b class="pd-stat-v pcr-mono">{{ money.sold_count }} / {{ money.part_count }}</b>
       </span>
+      <!-- 没卖完：已卖的按实价、没卖的按型号预计售价，估整台卖完的利润。查不到预计售价的
+           部件按 0 计（只会估低、不会估高），缺几件标在旁边，别把它当成完整的估算 -->
+      <el-tooltip v-if="!money.settled && money.part_count"
+        :content="money.expected_missing ? t('catalog.missingParts', { n: money.expected_missing }) : t('catalog.expectedDeviceHint')">
+        <span class="pd-stat pd-stat--expect" :class="profitTone(money.expected_profit_cny)">
+          <span class="pd-stat-k">{{ t('catalog.expectedProfit') }}</span>
+          <b class="pd-stat-v pcr-mono">{{ cny(money.expected_profit_cny) }}</b>
+          <span v-if="money.expected_missing" class="pd-stat-sub">{{ t('catalog.missingShort', { n: money.expected_missing }) }}</span>
+        </span>
+      </el-tooltip>
       <span v-if="money.settled" class="pd-flag done">{{ t('device.settledHint') }}</span>
       <el-tooltip v-else-if="money.incomplete" :content="t('card.incomplete')">
         <span class="pd-flag warn"><el-icon><WarningFilled /></el-icon>{{ t('card.incomplete') }}</span>
@@ -227,6 +237,14 @@
                   <span>{{ t('device.profit') }}</span>
                   <b class="pcr-mono" :class="profitClass(money.profit_cny)">{{ cny(money.profit_cny) }}</b>
                 </div>
+                <template v-if="!money.settled && money.part_count">
+                  <div class="pd-settle-row pd-settle-sum"><span>{{ t('catalog.expectedRevenue') }}</span><b class="pcr-mono">{{ cny(money.expected_sale_cny) }}</b></div>
+                  <div class="pd-settle-row">
+                    <span>{{ t('catalog.expectedProfit') }}</span>
+                    <b class="pcr-mono" :class="profitClass(money.expected_profit_cny)">{{ cny(money.expected_profit_cny) }}</b>
+                  </div>
+                  <div v-if="money.expected_missing" class="pd-note">{{ t('catalog.missingParts', { n: money.expected_missing }) }}</div>
+                </template>
               </div>
             </div>
           </div>
@@ -351,7 +369,8 @@ const { isTouch } = useIsTouch()
 // （自己算必然和列表页对不上）
 const money = computed(() => device.value?.money || {
   cost_total_cny: null, sale_cny: null, profit_cny: null, recovery: null,
-  part_count: 0, sold_count: 0, settled: false, incomplete: false, pool_fx_rate: null
+  part_count: 0, sold_count: 0, settled: false, incomplete: false, pool_fx_rate: null,
+  expected_sale_cny: null, expected_profit_cny: null, expected_missing: 0
 })
 
 // 顶栏利润药丸的色调：赚了绿、亏了红，算不出来（缺汇率）或刚好持平不上色

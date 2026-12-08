@@ -29,7 +29,7 @@ import logging
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional
 
-from src import db, people
+from src import catalog, db, people
 from src.fx import RATE_UNIT, FxError, get_rate
 from src.schema import CARD_STATUSES
 
@@ -289,6 +289,28 @@ def compute_money(row: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def expected_money(row: Dict[str, Any], money: Dict[str, Any],
+                   prices: catalog.PriceMap) -> Dict[str, Any]:
+    """按型号的预计售价估这张卡卖掉能赚多少（口径见 src.catalog）。
+
+    处理完的卡不估（真实利润已经有了）；成本折不出来或型号没有预计售价时给 None。
+    预计售价是到手价，不再扣国内运费——没卖的卡运费还不知道，已经填了的在总成本里。
+    """
+    price = catalog.lookup(prices, "gpu", row.get("model"))
+    settled = is_settled(row)
+    out: Dict[str, Any] = {
+        "expected_sale_cny": _round(price), "expected_profit_cny": None,
+        # 还没收回、按预计售价能收回的钱，与「没卖却查不到预计售价」的件数。库存页的总利润
+        # 要把前者加进去、把后者报出来（见 inventory_api.stats），与整机同名字段同义
+        "expected_pending_cny": None if settled or price is None else _round(price),
+        "expected_missing": 1 if not settled and price is None else 0,
+    }
+    if settled or price is None or money["cost_total_cny"] is None:
+        return out
+    out["expected_profit_cny"] = _round(price - Decimal(str(money["cost_total_cny"])))
+    return out
+
+
 def _round_rate(value: Any) -> Optional[float]:
     # 汇率量级是 4.32（100 日元 = ? 人民币），4 位小数就有五位有效数字，够看出批次差别了
     value = _dec(value)
@@ -306,7 +328,8 @@ def _iso(value: Any) -> Optional[str]:
 
 
 def serialize(row: Dict[str, Any], media: Optional[List[Dict[str, Any]]] = None,
-              names: Optional[Dict[int, str]] = None) -> Dict[str, Any]:
+              names: Optional[Dict[int, str]] = None,
+              prices: Optional[catalog.PriceMap] = None) -> Dict[str, Any]:
     """把数据库行转成 API 响应。
 
     Decimal 和 date 都不是 JSON 原生类型，必须显式转——直接丢给 FastAPI 会在序列化
@@ -314,7 +337,7 @@ def serialize(row: Dict[str, Any], media: Optional[List[Dict[str, Any]]] = None,
 
     ``owner`` 换成归属人现在的显示名（``owner_id`` 才是认人的那一列）：库里同名的老列
     存的是迁移前的名字，原样下发的话改过名的人在页面上还是旧名字。列表一次序列化几百行，
-    由调用方传入 ``people.names()``，免得逐行查用户表。
+    由调用方传入 ``people.names()``，免得逐行查用户表；``prices``（``catalog.price_map()``）同理。
     """
     out: Dict[str, Any] = dict(row)
     for key in ("purchase_date", "sale_date", "purchase_fx_date", "sale_fx_date"):
@@ -335,6 +358,8 @@ def serialize(row: Dict[str, Any], media: Optional[List[Dict[str, Any]]] = None,
     out.pop("fund_source", None)
     out.pop("pool_confirmed_at", None)
     out["money"] = compute_money(row)
+    out["money"].update(expected_money(
+        row, out["money"], catalog.price_map() if prices is None else prices))
     if media is not None:
         out["media"] = media
     return out

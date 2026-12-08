@@ -108,6 +108,7 @@ const menuItems = [
   { path: '/dashboard', titleKey: 'route.dashboard', icon: 'Odometer' },
   { path: '/cards', titleKey: 'route.cards', icon: 'Cpu' },
   { path: '/funds', titleKey: 'route.funds', icon: 'Wallet' },
+  { path: '/catalog', titleKey: 'route.catalog', icon: 'CollectionTag' },
   { path: '/fx', titleKey: 'route.fx', icon: 'TrendCharts' },
   { path: '/settings', titleKey: 'route.settings', icon: 'Setting' }
 ]

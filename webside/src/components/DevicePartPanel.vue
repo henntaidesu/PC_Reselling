@@ -22,20 +22,20 @@
     </div>
 
     <el-form label-position="top" size="small" class="pcr-form pd-form" @submit.prevent>
+      <!-- 品牌 / 型号按部件类型取「品牌型号」页的字典，只能选、不能现场输入：
+           随手敲的值几台机器之后就是同一个厂商三种写法，按型号估价也对不上 -->
       <el-form-item :label="t('card.brand')">
-        <!-- 品牌候选按部件类型给：CPU 只有 Intel / AMD（不允许现场新建），显卡直接用
-             系统里的品牌字典，其余给一份常见清单但可以现场输入 -->
-        <el-select v-model="part.brand" filterable :allow-create="!schema.brandStrict"
-          default-first-option clearable>
-          <el-option v-for="b in brandOptions" :key="b" :label="b" :value="b" />
+        <el-select v-model="part.brand" clearable :no-data-text="t('catalog.emptyHint')">
+          <el-option v-for="b in brandOptions" :key="b.id" :label="b.name" :value="b.name" />
         </el-select>
       </el-form-item>
       <el-form-item :label="t('card.model')">
-        <el-select v-if="modelOptions.length" v-model="part.model" filterable allow-create
-          default-first-option clearable>
-          <el-option v-for="m in modelOptions" :key="m" :label="m" :value="m" />
+        <el-select v-model="part.model" clearable :no-data-text="t('catalog.emptyHint')">
+          <el-option v-for="m in modelOptions" :key="m.id" :label="m.name" :value="m.name">
+            <span>{{ m.name }}</span>
+            <span v-if="priced && m.expected_price !== null" class="pe-opt-price pcr-mono">{{ cny(m.expected_price) }}</span>
+          </el-option>
         </el-select>
-        <el-input v-else v-model="part.model" />
       </el-form-item>
       <!-- 「规格」这一栏各类型填的不是一回事（核心编号 / 容量 / 功率 / 芯片组），标题跟着类型走 -->
       <el-form-item :label="t(specLabelKey(part.part_type))">
@@ -67,6 +67,8 @@
             v-model:currency="part.domestic_shipping_currency" />
         </el-form-item>
       </template>
+      <!-- 还没处理的这一件按型号预计售价能卖多少（单价 × 数量），整台的预计利润就是拿它们加起来估的 -->
+      <div v-if="expectHint" class="pcr-span-2 pd-note pe-hint">{{ expectHint }}</div>
       <!-- 以日元卖掉的部件，售价按出售日汇率回流归属人的资金池（funds.sync_sale_returns） -->
       <div v-if="saleReturnHint" class="pcr-span-2 pd-note pe-hint">{{ saleReturnHint }}</div>
       <el-form-item :label="t('card.note')" class="pcr-span-2">
@@ -82,7 +84,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Delete, Switch } from '@element-plus/icons-vue'
 import { SELF_USE_STATUSES, cny, todayIso } from '@/utils/format'
-import { hasPartContent, partSchema, specLabelKey } from '@/constants/parts'
+import { hasPartContent, specLabelKey } from '@/constants/parts'
 import { useMetaStore } from '@/stores/meta'
 import { useIsTouch } from '@/composables/useIsMobile'
 import PartTypeTag from './PartTypeTag.vue'
@@ -108,20 +110,10 @@ const { t } = useI18n()
 const meta = useMetaStore()
 const { isTouch } = useIsTouch()
 
-const schema = computed(() => partSchema(props.part.part_type))
-
-const brandOptions = computed(() => {
-  if (props.part.part_type === 'gpu') {
-    // 显卡用系统里维护的品牌字典（「系统配置 → 品牌/型号」那份），空了才退回内置清单
-    const dict = meta.brands.map((b) => b.name).filter(Boolean)
-    if (dict.length) return dict
-  }
-  return schema.value.brands
-})
-// 显卡的型号同样取字典；其余类型型号太发散，手填
-const modelOptions = computed(() =>
-  props.part.part_type === 'gpu' ? meta.models.map((m) => m.name) : []
-)
+const brandOptions = computed(() => meta.brandsOf(props.part.part_type))
+const modelOptions = computed(() => meta.modelsOf(props.part.part_type))
+// 这一类估不估预计售价（目前只有显卡，见后端 schema.PRICED_CATEGORIES）
+const priced = computed(() => (meta.enums.priced_categories || []).includes(props.part.part_type))
 
 // 标「未填写」看的是**有没有内容**，不是「要不要提交」——从服务端载入的行即使字段
 // 全空也仍然存在（见 constants/parts.js 里两个函数的分工）
@@ -147,6 +139,16 @@ function setSaleAmount(v) {
   props.part.sale_amount = v
   if (v !== null && v !== undefined && v !== '' && !props.part.sale_date) props.part.sale_date = todayIso()
 }
+// 这一件的预计售价，直接按字典现算：选完型号马上看得到，不用等自动保存回来。名字按小写比，
+// 与后端 catalog.lookup 一致
+const expectHint = computed(() => {
+  if (!priced.value || sold.value || SELF_USE_STATUSES.has(props.part.status) || !props.part.model) return ''
+  const name = String(props.part.model).trim().toLowerCase()
+  const hit = modelOptions.value.find((m) => m.name.trim().toLowerCase() === name)
+  if (!hit || hit.expected_price === null) return t('catalog.partNoPrice')
+  const qty = Number(props.part.quantity) || 1
+  return t('catalog.partExpected', { amount: cny(hit.expected_price * qty) })
+})
 // 日元售价回不回流资金池、回到谁那里。条件与后端 funds._sale_return 一致：日元、有出售
 // 日期、有归属人（部件自己的，没填跟随整机）
 const saleReturnHint = computed(() => {
@@ -162,6 +164,7 @@ const saleReturnHint = computed(() => {
 .pe-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
 .pe-title { font-size: 15px; color: #e6edf7; font-weight: 500; }
 .pe-net { font-size: 12px; }
+.pe-opt-price { float: right; margin-left: 16px; color: #8a94a6; font-size: 12px; }
 .pe-swap { margin-left: auto; }
 .pe-del { margin-left: auto; }
 .pe-swap + .pe-del { margin-left: 0; }

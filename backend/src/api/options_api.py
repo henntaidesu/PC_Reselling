@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""枚举与字典：状态、分类、币种、品牌、型号、购买平台，以及归属人 / 出资人的候选。
+"""枚举与字典：状态、分类、币种、品牌、型号（含预计售价）、购买平台，以及归属人 / 出资人的候选。
 
 枚举的中日英三套文案在**前端** i18n 里，后端只发 key。理由：加一门语言不该需要
 改后端并重启；而后端发中文、前端再翻译，等于同一份文案维护两遍。
@@ -7,15 +7,18 @@
 
 from __future__ import annotations
 
-from typing import Optional
+from decimal import Decimal
+from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from src import db, people
+from src import cards, db, people
 from src.auth import require_auth
 from src.schema import (
     CARD_STATUSES,
+    CATALOG_CATEGORIES,
+    PRICED_CATEGORIES,
     CURRENCIES,
     DEVICE_PART_TYPES,
     FUND_DRAW_CATEGORIES,
@@ -29,6 +32,7 @@ router = APIRouter(prefix="/options", tags=["options"], dependencies=[Depends(re
 
 class BrandPayload(BaseModel):
     name: str = Field(min_length=1, max_length=64)
+    category: str = "gpu"
     sort_order: int = 0
 
 
@@ -38,10 +42,30 @@ class PlatformPayload(BaseModel):
 
 
 class ModelPayload(BaseModel):
-    # 型号独立于品牌，只有名字（如 RTX 4090）。原来还有个「默认显存」，显存那一栏改成
-    # 核心编号之后就没意义了——核心编号是一张卡一个，给不出按型号的默认值。
+    # 型号独立于品牌，按部件类型分（RTX 4090 / i9-13900K）。原来还有个「默认显存」，显存那一栏
+    # 改成核心编号之后就没意义了——核心编号是一张卡一个，给不出按型号的默认值。
     name: str = Field(min_length=1, max_length=128)
+    category: str = "gpu"
+    # 预计售价：人民币、单件（见 src.catalog）
+    expected_price: Optional[Decimal] = Field(default=None, ge=0, max_digits=14, decimal_places=2)
     sort_order: int = 0
+
+
+class ModelPricePayload(BaseModel):
+    # 只改价不改名：货上存的是名字，改名等于让用过它的货全部和字典断开（见 src.catalog）
+    expected_price: Optional[Decimal] = Field(default=None, ge=0, max_digits=14, decimal_places=2)
+
+
+def _category(value: str) -> str:
+    value = (value or "").strip()
+    if value not in CATALOG_CATEGORIES:
+        raise HTTPException(status_code=400, detail=f"未知的部件类型：{value}")
+    return value
+
+
+def _model_out(row: Dict[str, Any]) -> Dict[str, Any]:
+    price = row.get("expected_price")
+    return {**row, "expected_price": float(price) if price is not None else None}
 
 
 @router.get("/enums")
@@ -50,6 +74,10 @@ def enums():
         "statuses": CARD_STATUSES,
         "media_categories": MEDIA_CATEGORIES,
         "device_part_types": DEVICE_PART_TYPES,
+        # 品牌 / 型号字典的分类（= 部件类型），顺序即「品牌型号」页的标签页顺序
+        "catalog_categories": CATALOG_CATEGORIES,
+        # 其中哪几类估预计售价（目前只有显卡），别的类型在页面上不摆预计售价
+        "priced_categories": PRICED_CATEGORIES,
         # 购买平台不在这里：它已经是字典表，走 /options/platforms
         "currencies": CURRENCIES,
         "fund_sources": FUND_SOURCES,
@@ -60,9 +88,10 @@ def enums():
 
 @router.get("/brands")
 def list_brands():
+    """全部类型的品牌，带 category，前端按类型分开用（meta.brandsOf）。"""
     return {
         "items": db.query(
-            "SELECT id, name, sort_order FROM gpu_brands ORDER BY sort_order, name"
+            "SELECT id, category, name, sort_order FROM gpu_brands ORDER BY category, sort_order, name"
         )
     }
 
@@ -70,53 +99,125 @@ def list_brands():
 @router.post("/brands")
 def create_brand(payload: BrandPayload):
     name = payload.name.strip()
-    existing = db.query_one("SELECT id, name, sort_order FROM gpu_brands WHERE name = %s", (name,))
+    category = _category(payload.category)
+    existing = db.query_one(
+        "SELECT id, category, name, sort_order FROM gpu_brands WHERE category = %s AND name = %s",
+        (category, name))
     if existing:
-        # 录卡时在下拉里现敲一个已存在的品牌不该报错——直接把已有的那条还回去，
-        # 前端选中它就行，用户根本不需要知道刚才发生过一次重复。
+        # 重复添加不报错，把已有的那条还回去——用户根本不需要知道刚才发生过一次重复
         return existing
+    # 不指定顺序就排到这一类的最后，理由同购买平台：新加的不该插进列表中间
+    sort_order = payload.sort_order or int(db.query_scalar(
+        "SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM gpu_brands WHERE category = %s",
+        (category,), default=0) or 0)
     brand_id = db.insert(
-        "INSERT INTO gpu_brands (name, sort_order) VALUES (%s, %s)", (name, payload.sort_order)
-    )
-    return {"id": brand_id, "name": name, "sort_order": payload.sort_order}
+        "INSERT INTO gpu_brands (category, name, sort_order) VALUES (%s, %s, %s)",
+        (category, name, sort_order))
+    return {"id": brand_id, "category": category, "name": name, "sort_order": sort_order}
 
 
 @router.delete("/brands/{brand_id}")
 def delete_brand(brand_id: int):
+    """只删字典，不碰已经录进去的货（理由同购买平台，见 delete_platform）。"""
     db.execute("DELETE FROM gpu_brands WHERE id = %s", (brand_id,))
     return {"ok": True}
 
 
 @router.get("/models")
 def list_models():
-    """所有型号，独立于品牌。列表和录卡下拉都用这一份完整清单。"""
-    return {
-        "items": db.query(
-            "SELECT id, name, sort_order FROM gpu_models ORDER BY sort_order, name"
-        )
-    }
+    """全部类型的型号，带 category 与预计售价。录入下拉与「品牌型号」页用的是同一份。"""
+    rows = db.query(
+        "SELECT id, category, name, expected_price, sort_order FROM gpu_models "
+        "ORDER BY category, sort_order, name"
+    )
+    return {"items": [_model_out(r) for r in rows]}
 
 
 @router.post("/models")
 def create_model(payload: ModelPayload):
     name = payload.name.strip()
+    category = _category(payload.category)
     existing = db.query_one(
-        "SELECT id, name, sort_order FROM gpu_models WHERE name = %s", (name,)
-    )
+        "SELECT id, category, name, expected_price, sort_order FROM gpu_models "
+        "WHERE category = %s AND name = %s", (category, name))
     if existing:
-        # 录卡时现敲一个已存在的型号不该报错，直接把已有那条还回去
-        return existing
+        return _model_out(existing)
     model_id = db.insert(
-        "INSERT INTO gpu_models (name, sort_order) VALUES (%s, %s)",
-        (name, payload.sort_order),
+        "INSERT INTO gpu_models (category, name, expected_price, sort_order) VALUES (%s, %s, %s, %s)",
+        (category, name, payload.expected_price, payload.sort_order),
     )
-    return {"id": model_id, "name": name, "sort_order": payload.sort_order}
+    return _model_out({"id": model_id, "category": category, "name": name,
+                       "expected_price": payload.expected_price, "sort_order": payload.sort_order})
+
+
+@router.put("/models/{model_id}")
+def update_model_price(model_id: int, payload: ModelPricePayload):
+    """改预计售价。不触发任何重算：预计利润是读的时候现算的，不落库。"""
+    if not db.execute("UPDATE gpu_models SET expected_price = %s WHERE id = %s",
+                      (payload.expected_price, model_id)):
+        # 值没变时 affected rows 也是 0，再确认一下是不是真的不存在
+        if not db.query_one("SELECT id FROM gpu_models WHERE id = %s", (model_id,)):
+            raise HTTPException(status_code=404, detail="型号不存在")
+    row = db.query_one(
+        "SELECT id, category, name, expected_price, sort_order FROM gpu_models WHERE id = %s",
+        (model_id,))
+    return _model_out(row)
 
 
 @router.delete("/models/{model_id}")
 def delete_model(model_id: int):
     db.execute("DELETE FROM gpu_models WHERE id = %s", (model_id,))
     return {"ok": True}
+
+
+@router.get("/models/stock")
+def model_stock(category: str = Query(...)):
+    """某一类下每个型号**手上还没处理**的货：几件、单卡的成本合计。
+
+    「品牌型号」页拿它和预计售价现算预计收入 / 预计利润——价格边敲边算，不必每敲一位
+    就请求一次。单卡有自己的成本，能估利润；整机里的部件没有单件成本（总价不往部件上摊，
+    见 src.devices），只算件数与预计收入。草稿不算。名字按小写归并，与 catalog.lookup 一致。
+    """
+    category = _category(category)
+    stock: Dict[str, Dict[str, Any]] = {}
+
+    def slot(model: Any) -> Dict[str, Any]:
+        return stock.setdefault(str(model).strip().lower(), {
+            "cards": 0, "parts": 0, "cards_cost_cny": Decimal("0"), "cards_cost_incomplete": False,
+        })
+
+    if category == "gpu":
+        for row in db.query(
+            "SELECT * FROM cards WHERE is_draft = 0 AND model IS NOT NULL AND TRIM(model) <> ''"
+        ):
+            if cards.is_settled(row):
+                continue
+            item = slot(row["model"])
+            item["cards"] += 1
+            cost = cards.compute_money(row)["cost_total_cny"]
+            if cost is None:
+                item["cards_cost_incomplete"] = True
+            else:
+                item["cards_cost_cny"] += Decimal(str(cost))
+    for row in db.query(
+        "SELECT p.model, p.quantity, p.sale_amount, p.status FROM device_parts p "
+        "JOIN devices d ON d.id = p.device_id "
+        "WHERE d.is_draft = 0 AND p.part_type = %s AND p.model IS NOT NULL AND TRIM(p.model) <> ''",
+        (category,),
+    ):
+        if cards.is_settled(row):
+            continue
+        slot(row["model"])["parts"] += int(row.get("quantity") or 1)
+
+    return {"items": {
+        key: {
+            "cards": v["cards"],
+            "parts": v["parts"],
+            # 缺汇率的卡成本折不出来：合计给 None，页面显示「—」而不是一个偏低的成本
+            "cards_cost_cny": None if v["cards_cost_incomplete"] else float(v["cards_cost_cny"]),
+        }
+        for key, v in stock.items()
+    }}
 
 
 @router.get("/platforms")

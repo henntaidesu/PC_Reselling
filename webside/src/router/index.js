@@ -20,6 +20,7 @@ const routes = [
       { path: 'cards/:id', redirect: (to) => ({ path: '/cards', query: { open: `card-${to.params.id}` } }) },
       { path: 'devices/:id', redirect: (to) => ({ path: '/cards', query: { ...to.query, open: `device-${to.params.id}` } }) },
       { path: 'funds', name: 'Funds', component: () => import('@/views/Funds/index.vue'), meta: { titleKey: 'route.funds', icon: 'Wallet' } },
+      { path: 'catalog', name: 'Catalog', component: () => import('@/views/Catalog/index.vue'), meta: { titleKey: 'route.catalog', icon: 'CollectionTag' } },
       { path: 'fx', name: 'Fx', component: () => import('@/views/Fx/index.vue'), meta: { titleKey: 'route.fx', icon: 'TrendCharts' } },
       { path: 'settings', name: 'Settings', component: () => import('@/views/Settings/index.vue'), meta: { titleKey: 'route.settings', icon: 'Setting' } }
     ]

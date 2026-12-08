@@ -24,7 +24,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, Query
 
-from src import cards, db, devices, people
+from src import cards, catalog, db, devices, people
 from src.auth import require_auth
 from src.schema import CARD_STATUSES, DEVICE_PART_TYPES, REQUIRED_PART_TYPES
 
@@ -48,8 +48,8 @@ _SORT_KEYS = {
 # ── 规范化：两种货 → 同一种行 ───────────────────────────────────────────── #
 
 def _card_item(row: Dict[str, Any], media: List[Dict[str, Any]],
-               names: Dict[int, str]) -> Dict[str, Any]:
-    data = cards.serialize(row, media, names)
+               names: Dict[int, str], prices: catalog.PriceMap) -> Dict[str, Any]:
+    data = cards.serialize(row, media, names, prices)
     money = data["money"]
     return {
         # 行标识。卡片与整机的 id 各自从 1 开始，二级行还要和它们混在一张表里，
@@ -82,6 +82,10 @@ def _card_item(row: Dict[str, Any], media: List[Dict[str, Any]],
         "domestic_shipping_cny": money["domestic_shipping_cny"],
         "sale_cny": money["sale_cny"],
         "profit_cny": money["profit_cny"],
+        # 按型号预计售价估的利润（见 src.catalog）。只给没处理完的货，列表上作为利润栏的副行
+        "expected_profit_cny": money["expected_profit_cny"],
+        "expected_pending_cny": money["expected_pending_cny"],
+        "expected_missing": money["expected_missing"],
         "incomplete": money["incomplete"],
         # 成本按资金池算的（有归属人），「池内扣除」筛选用它
         "from_pool": money["from_pool"],
@@ -134,6 +138,12 @@ def _part_row(part: Dict[str, Any], device_id: int, device_owner_id: Optional[in
         "sale_cny": money["sale_cny"],
         "domestic_shipping_cny": money["domestic_shipping_cny"],
         "profit_cny": None,
+        "expected_profit_cny": None,
+        # 单列的部件不进金额合计（见 stats），这两项只为和顶层行同一个形状
+        "expected_pending_cny": None,
+        "expected_missing": 0,
+        # 部件没有单件成本，给不了预计利润，只有按型号估的预计售价
+        "expected_sale_cny": money["expected_sale_cny"],
         "incomplete": money["incomplete"],
         # 部件不单独出钱：整机是一口价买的，资金来源在整机那一行上
         "from_pool": False,
@@ -147,8 +157,9 @@ def _part_row(part: Dict[str, Any], device_id: int, device_owner_id: Optional[in
 
 
 def _device_item(row: Dict[str, Any], parts: List[Dict[str, Any]],
-                 media: List[Dict[str, Any]], names: Dict[int, str]) -> Dict[str, Any]:
-    data = devices.serialize(row, parts, names)
+                 media: List[Dict[str, Any]], names: Dict[int, str],
+                 prices: catalog.PriceMap) -> Dict[str, Any]:
+    data = devices.serialize(row, parts, names, prices)
     money = data["money"]
     # 整机没有单一的「出售日期」——部件是分批卖的，这里取最后成交的那天。
     # **列表的顶层行不显示它**（逐件的出售日期在展开的二级行上，那才是实情），
@@ -196,6 +207,9 @@ def _device_item(row: Dict[str, Any], parts: List[Dict[str, Any]],
         "domestic_shipping_cny": money["domestic_shipping_cny"],
         "sale_cny": money["sale_cny"],
         "profit_cny": money["profit_cny"],
+        "expected_profit_cny": money["expected_profit_cny"],
+        "expected_pending_cny": money["expected_pending_cny"],
+        "expected_missing": money["expected_missing"],
         "incomplete": money["incomplete"],
         "from_pool": money["from_pool"],
         "owner": data["owner"],
@@ -263,11 +277,12 @@ def _load_universe() -> Dict[str, List[tuple]]:
     _select()，口径不可能各算各的。
     """
     names = people.names()
+    prices = catalog.price_map()
     card_rows = db.query("SELECT * FROM cards WHERE is_draft = 0")
     cids = [r["id"] for r in card_rows]
     media_map = cards.load_media(cids)
     card_list = [
-        (_card_item(r, media_map.get(r["id"], []), names), r)
+        (_card_item(r, media_map.get(r["id"], []), names, prices), r)
         for r in card_rows
     ]
 
@@ -278,7 +293,7 @@ def _load_universe() -> Dict[str, List[tuple]]:
     device_list = []
     for r in dev_rows:
         parts = parts_map.get(r["id"], [])
-        item = _device_item(r, parts, dmedia_map.get(r["id"], []), names)
+        item = _device_item(r, parts, dmedia_map.get(r["id"], []), names, prices)
         device_list.append((item, r, {p["id"]: p for p in parts}))
     return {"cards": card_list, "devices": device_list}
 
@@ -686,6 +701,9 @@ def stats(f: Dict[str, Any] = Depends(_inventory_filters)):
     settled = sum(1 for i in items if i["settled"])
     total_cost = _sum("cost_total_cny")
     total_revenue = _sum("sale_cny")
+    # 没卖的货按型号预计售价还能收回的钱（见 src.catalog）。查不到预计售价的按 0 计——
+    # 等于维持「还没卖 = 只花了成本」的老口径，只会偏保守、不会虚高；有几件没估出来另报
+    expected_pending = _sum("expected_pending_cny")
     return {
         "total": len(items),
         "cards": card_count,
@@ -704,6 +722,11 @@ def stats(f: Dict[str, Any] = Depends(_inventory_filters)):
         # 已收回 − 已花出去。含未卖完的整机，所以是「到目前为止的盈亏」
         "total_profit_cny": round(total_revenue - total_cost, 2),
         "recovery": round(total_revenue / total_cost * 100, 2) if total_cost else None,
+        "expected_pending_cny": expected_pending,
+        # 含预计：已收回 + 没卖的按预计售价卖掉 − 已花出去
+        "expected_profit_cny": round(total_revenue + expected_pending - total_cost, 2),
+        # 没卖却查不到预计售价的件数（整机按部件算），这几件在上面那个数里按 0 收入计
+        "expected_missing": sum(i["expected_missing"] or 0 for i in countable),
         "incomplete": sum(1 for i in items if i["incomplete"] and i["kind"] != KIND_PART),
     }
 

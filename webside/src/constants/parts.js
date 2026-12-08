@@ -1,12 +1,8 @@
-// 部件类型各自的品牌候选。
+// 整机部件的模板槽位与「这一行提交不提交」的判断。
 //
-// 为什么要分类型：CPU 的品牌只可能是 Intel / AMD，硬盘和主板则完全是另一批厂商。
-// 一个统一的品牌文本框等于每次都靠人自己回忆并手打，几台机器之后同一个厂商就会有
-// 三种写法，之后想按品牌归类就全乱了。
-//
-// 候选值一律用拉丁写法（ASUS、Kingston、Seasonic），三种界面语言下都不用翻译，也和
-// 日本站上的原始标注对得上。除 CPU 外都允许现场输入清单外的值（filterable +
-// allow-create），清单只是省事的默认项，不是白名单。
+// 各类型的品牌 / 型号候选原来也写在这里（CPU 只许 Intel / AMD，其余可以现场输入清单外的值）。
+// 录入改成一律只能下拉选之后，候选就得是用户自己能增删的数据，搬进了后端的品牌型号字典
+// （schema.CATALOG_BRAND_SEEDS 是首次灌入的那份），前端经 meta.brandsOf / modelsOf 按类型取。
 
 import { SELF_USE_STATUSES } from '@/utils/format'
 
@@ -25,46 +21,8 @@ export function partTab(partType) {
   return DEFAULT_PART_TYPES.includes(partType) ? partType : 'other'
 }
 
-export const PART_SCHEMA = {
-  cpu: {
-    // 用户明确要求：CPU 品牌只有这两个，所以不允许现场新建
-    brands: ['Intel', 'AMD'],
-    brandStrict: true
-  },
-  gpu: {
-    // 显卡的品牌与型号走系统里已有的字典（系统配置 → 品牌/型号），下面这份只是字典为空时的兜底
-    brands: ['ASUS', 'MSI', 'GIGABYTE', 'ZOTAC', 'PALIT', 'INNO3D', 'COLORFUL', 'GALAX', 'NVIDIA'],
-    brandStrict: false
-  },
-  ram: {
-    brands: ['Kingston', 'Corsair', 'G.SKILL', 'Crucial', 'ADATA', 'Samsung', 'SK hynix', 'Micron', 'TEAM'],
-    brandStrict: false
-  },
-  disk: {
-    brands: ['Samsung', 'Western Digital', 'Seagate', 'KIOXIA', 'Crucial', 'SanDisk', 'Intel', 'ADATA'],
-    brandStrict: false
-  },
-  motherboard: {
-    brands: ['ASUS', 'MSI', 'GIGABYTE', 'ASRock', 'BIOSTAR', 'COLORFUL'],
-    brandStrict: false
-  },
-  psu: {
-    brands: ['Seasonic', 'Corsair', 'Super Flower', 'Cooler Master', 'Antec', 'EVGA', 'be quiet!', 'Great Wall'],
-    brandStrict: false
-  },
-  cooler: {
-    brands: ['Thermalright', 'Noctua', 'DeepCool', 'Cooler Master', 'Corsair', 'be quiet!', 'NZXT'],
-    brandStrict: false
-  },
-  case: {
-    brands: ['Lian Li', 'Fractal Design', 'NZXT', 'Cooler Master', 'Corsair', 'Antec', 'SAMA'],
-    brandStrict: false
-  },
-  other: {
-    brands: [],
-    brandStrict: false
-  }
-}
+// 「规格」一栏有单独标题的类型（i18n 里的 partSpec.<type>），其余退回 partSpec.other
+const SPEC_LABEL_TYPES = ['cpu', 'gpu', 'ram', 'disk', 'motherboard', 'psu', 'cooler', 'case', 'other']
 
 // 一行里「算填过了」的字段。状态、币种这些一建行就有默认值的不算，否则七个默认槽位
 // 一摆出来就全成了「有内容」，会被原样存进库，部件数从此显示成 0/6。
@@ -99,12 +57,8 @@ export function isBlankPart(part) {
   return !hasPartContent(part)
 }
 
-export function partSchema(partType) {
-  return PART_SCHEMA[partType] || PART_SCHEMA.other
-}
-
 // 「规格」这一栏的标题按类型换（核心编号 / 容量 / 功率 / 芯片组…），i18n 里对应
 // partSpec.<type>；没有单独定义的类型退回 partSpec.other。
 export function specLabelKey(partType) {
-  return 'partSpec.' + (PART_SCHEMA[partType] ? partType : 'other')
+  return 'partSpec.' + (SPEC_LABEL_TYPES.includes(partType) ? partType : 'other')
 }

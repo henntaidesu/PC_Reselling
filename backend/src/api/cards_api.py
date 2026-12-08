@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from src import cards, db, funds, people, swaps
+from src import cards, catalog, db, funds, people, swaps
 from src.auth import require_auth
 from src.schema import CARD_STATUSES, CURRENCIES
 
@@ -261,7 +261,8 @@ def list_cards(
     )
     media_map = cards.load_media([r["id"] for r in rows])
     names = people.names()
-    items = [cards.serialize(r, media_map.get(r["id"], []), names) for r in rows]
+    prices = catalog.price_map()
+    items = [cards.serialize(r, media_map.get(r["id"], []), names, prices) for r in rows]
     return {"items": items, "total": total, "page": page, "page_size": page_size}
 
 

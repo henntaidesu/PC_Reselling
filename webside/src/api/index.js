@@ -154,7 +154,11 @@ export const optionsApi = {
   removePlatform: (id) => http.delete(`/options/platforms/${id}`),
   models: () => http.get('/options/models'),
   createModel: (payload) => http.post('/options/models', payload),
+  // 只改预计售价（名字不给改，理由见后端 src/catalog.py）
+  updateModelPrice: (id, expectedPrice) => http.put(`/options/models/${id}`, { expected_price: expectedPrice }),
   removeModel: (id) => http.delete(`/options/models/${id}`),
+  // 某一类下每个型号手上还没处理的件数与单卡成本，「品牌型号」页拿来现算预计利润
+  modelStock: (category) => http.get('/options/models/stock', { params: { category } }),
   usedBrands: () => http.get('/options/used-brands')
 }
 

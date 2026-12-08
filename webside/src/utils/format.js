@@ -92,17 +92,13 @@ export function formatMoney(amount, currency = 'CNY') {
   return symbol + num.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits })
 }
 
-// 统计卡用的粗略金额：满一万的按「万」取整（￥120万），不足一万的照常写到个位。
-// 统计卡是看量级的，￥1,202,696.14 这种十几位数一排五张摆不下，也没人去读小数点后面；
-// 精确值在卡片的悬浮提示里（Cards 页的 statCards）。
-export function wan(amount, currency = 'CNY') {
+// 统计卡用：完整金额、取整到元（日元本来就没有小数）。统计卡看的是总账，角分没人读，
+// 但按「万」取整又会把 ¥-164,672 和 ¥-155,000 都写成 ¥-16万，看不出差别
+export function wholeMoney(amount, currency = 'CNY') {
   if (amount === null || amount === undefined || amount === '') return '—'
   const num = Number(amount)
   if (Number.isNaN(num)) return '—'
-  if (Math.abs(num) < 10000) {
-    return currencySymbol(currency) + Math.round(num).toLocaleString()
-  }
-  return currencySymbol(currency) + Math.round(num / 10000).toLocaleString() + '万'
+  return currencySymbol(currency) + Math.round(num).toLocaleString()
 }
 
 // 人民币专用，概览页大量用

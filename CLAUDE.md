@@ -8,7 +8,7 @@ PC Reselling Manager：管理从雅虎拍卖 / 煤炉购入、在中国出售的
 **业务规则的权威说明在各领域模块的模块 docstring 里**，改逻辑前先读对应的那一份：
 [cards.py](backend/src/cards.py)（汇率口径与金额换算）、[devices.py](backend/src/devices.py)（整机一进多出）、
 [funds.py](backend/src/funds.py)（资金池 FIFO 分摊）、[fx/service.py](backend/src/fx/service.py)（三层取汇率）、
-[api/inventory_api.py](backend/src/api/inventory_api.py)（合并列表）、[schema.py](backend/src/schema.py) 顶部（状态流转与全部枚举）。
+[api/inventory_api.py](backend/src/api/inventory_api.py)（合并列表）、[catalog.py](backend/src/catalog.py)（品牌型号字典与预计利润）、[schema.py](backend/src/schema.py) 顶部（状态流转与全部枚举）。
 本文件补充的是这些 docstring 之外的东西——命令、跨文件的结构约定、以及容易踩的坑。
 
 代码与注释一律中文，docstring 解释**为什么这么做**而不是复述代码做了什么，新增代码保持同一风格。
@@ -227,6 +227,21 @@ RESTRICT），**不存名字**——用户名和显示名都能改，存名字�
 `schema.SOURCE_PLATFORM_SEEDS` 在建库时灌一次（库里存的就是这三个 key，前端对它们有译文），
 用户后加的没有译文，原样显示。前端一律走 `composables/usePlatforms.js`，别自己写
 `t('platform.' + v)`——自定义平台会被翻成一个裸 key。
+
+### 品牌型号字典与预计利润
+
+「品牌型号」是独立页面（`views/Catalog`，不在系统配置里），规则在 `catalog.py` 的 docstring。
+字典表仍叫 `gpu_brands` / `gpu_models`（只加不改名），但已按 `category` 分类，分类就是部件类型
+（`schema.CATALOG_CATEGORIES`，单卡算 `gpu`），唯一键是 `(category, name)`。型号上的
+`expected_price` 是预计售价（人民币、单件），**只有 `schema.PRICED_CATEGORIES`（目前只有显卡）参与估价**，
+别的类型填了价也不读、也不算缺价，前端经 `/options/enums` 的 `priced_categories` 决定摆不摆价格列。预计利润由 `cards.expected_money` /
+`devices.expected_money` 读的时候现算、不落库，所以改价不用触发任何重算；列表一次序列化很多行，
+调用方把 `catalog.price_map()` 当 `prices` 传进 `serialize`（与 `names` 同一个用法）。
+
+**全站下拉一律只能选、不能输入**：不加 `filterable` / `allow-create`。品牌 / 型号的候选走
+`meta.brandsOf(类型)` / `meta.modelsOf(类型)`，用户要先在「品牌型号」页加好；没有可选项时
+`no-data-text` 用 `catalog.emptyHint` 指过去。货上存的是名字字符串，所以字典里的名字不给改，
+删字典也不动已录的货。
 
 加一个状态要同时改：`schema.py` 的列表、三个 locale 文件、`webside/src/utils/format.js` 的
 `STATUS_COLOR` 与 `STATUS_ORDER`。少改一处的表现是页面上出现裸 key、排序错位，或标签退回默认色。
