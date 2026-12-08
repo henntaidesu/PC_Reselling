@@ -1,7 +1,5 @@
 <template>
   <div class="settings-page">
-    <h2 class="page-title">{{ t('settings.title') }}</h2>
-
     <!-- 二级菜单：el-tabs 只当标签条用，内容在下面按 activeTab 自己渲染。
          挂进 el-tab-pane 的话五块会一次性全挂载，图床配置与数据库状态（含整库表清单）
          每次进页面都要白拉一遍——配 ensureSection 的按需加载，把这两发请求推迟到真点开 -->
@@ -726,7 +724,6 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-.page-title { font-size: 20px; margin-bottom: 16px; }
 
 /* el-tabs 只当二级标签条用，内容由下面自己渲染 */
 .tabs-row { margin-bottom: 18px; }

@@ -8,7 +8,7 @@ PC Reselling Manager：管理从雅虎拍卖 / 煤炉购入、在中国出售的
 **业务规则的权威说明在各领域模块的模块 docstring 里**，改逻辑前先读对应的那一份：
 [cards.py](backend/src/cards.py)（汇率口径与金额换算）、[devices.py](backend/src/devices.py)（整机一进多出）、
 [funds.py](backend/src/funds.py)（资金池 FIFO 分摊）、[fx/service.py](backend/src/fx/service.py)（三层取汇率）、
-[api/inventory_api.py](backend/src/api/inventory_api.py)（合并列表）、[catalog.py](backend/src/catalog.py)（品牌型号字典与预计利润）、[schema.py](backend/src/schema.py) 顶部（状态流转与全部枚举）。
+[api/inventory_api.py](backend/src/api/inventory_api.py)（合并列表）、[api/packages_api.py](backend/src/api/packages_api.py)（包裹打包，回款不改卡的状态）、[catalog.py](backend/src/catalog.py)（品牌型号字典与预计利润）、[schema.py](backend/src/schema.py) 顶部（状态流转与全部枚举）。
 本文件补充的是这些 docstring 之外的东西——命令、跨文件的结构约定、以及容易踩的坑。
 
 代码与注释一律中文，docstring 解释**为什么这么做**而不是复述代码做了什么，新增代码保持同一风格。

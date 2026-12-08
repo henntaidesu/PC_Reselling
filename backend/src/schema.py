@@ -728,6 +728,52 @@ _TABLES: List[Tuple[str, str]] = [
                    外键用 SET NULL：删掉其中一头不该连带抹掉另一头的历史'
         """,
     ),
+    (
+        "packages",
+        """
+        CREATE TABLE IF NOT EXISTS packages (
+            id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
+            package_no  VARCHAR(32) NOT NULL COMMENT '打包编号 PKG-2026-0001',
+            -- 单号常常是打完包、交给快递之后才有，所以可空，回头再补
+            tracking_no VARCHAR(64) NULL COMMENT '快递单号',
+            pack_date   DATE NULL COMMENT '打包日期',
+            -- 选卡时按各卡的实际售价 / 预计售价合计自动填入，之后可以手改，存的是最后那个数
+            value_cny   DECIMAL(14,2) NULL COMMENT '包裹价值（人民币）',
+            -- 显卡挂在 package_cards 上（能点进详情、删卡时自动摘掉）；库里没有的
+            -- 东西（线材、转接头、赠品）写在这里
+            contents    VARCHAR(1000) NULL COMMENT '显卡之外的内容物品，自由文本',
+            paid_back   TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1 = 这个包裹的货款已回款',
+            note        VARCHAR(500) NULL,
+            created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+                            ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY (id),
+            UNIQUE KEY uk_packages_package_no (package_no),
+            KEY idx_packages_tracking_no (tracking_no),
+            KEY idx_packages_pack_date (pack_date)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+          COMMENT='包裹打包：一个打包编号一行，装了哪几张卡、单号、回款没有，见 api/packages_api.py'
+        """,
+    ),
+    (
+        "package_cards",
+        """
+        CREATE TABLE IF NOT EXISTS package_cards (
+            id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
+            package_id  INT UNSIGNED NOT NULL,
+            card_id     INT UNSIGNED NOT NULL,
+            sort_order  INT NOT NULL DEFAULT 0,
+            PRIMARY KEY (id),
+            UNIQUE KEY uk_package_cards (package_id, card_id),
+            KEY idx_package_cards_card (card_id),
+            CONSTRAINT fk_package_cards_package FOREIGN KEY (package_id)
+                REFERENCES packages (id) ON DELETE CASCADE,
+            CONSTRAINT fk_package_cards_card FOREIGN KEY (card_id)
+                REFERENCES cards (id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+          COMMENT='包裹里装了哪几张显卡。删卡时连带摘掉，包裹本身留着'
+        """,
+    ),
 ]
 
 
@@ -787,6 +833,7 @@ _MIGRATIONS: List[Tuple[str, str, str]] = [
     ("gpu_brands", "category", "category VARCHAR(24) NOT NULL DEFAULT 'gpu' AFTER id"),
     ("gpu_models", "category", "category VARCHAR(24) NOT NULL DEFAULT 'gpu' AFTER id"),
     ("gpu_models", "expected_price", "expected_price DECIMAL(14,2) NULL"),
+    ("packages", "value_cny", "value_cny DECIMAL(14,2) NULL AFTER pack_date"),
 ]
 
 

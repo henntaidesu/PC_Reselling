@@ -57,8 +57,6 @@ html, body, #app {
 ::-webkit-scrollbar-thumb { background: #3a4456; border-radius: 3px; }
 ::-webkit-scrollbar-track { background: transparent; }
 
-.page-title { color: #e6edf7 !important; }
-
 .el-card, .el-dialog, .el-table,
 .el-input__wrapper, .el-select__wrapper, .el-textarea__inner {
   border-color: #2a3446 !important;

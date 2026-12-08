@@ -1,7 +1,5 @@
 <template>
   <div class="fx-page" v-loading="loading">
-    <h2 class="page-title">{{ t('fx.title') }}</h2>
-
     <el-row :gutter="16">
       <el-col :xs="24" :md="8">
         <el-card shadow="never" class="today-card">
@@ -180,7 +178,6 @@ onMounted(loadAll)
 </script>
 
 <style scoped>
-.page-title { font-size: 20px; margin-bottom: 16px; }
 .today-card { margin-bottom: 16px; text-align: center; padding: 8px 0; }
 .today-label { color: #8a94a6; font-size: 13px; margin-bottom: 10px; }
 .today-rate { font-size: 26px; color: #e6edf7; font-weight: 600; }

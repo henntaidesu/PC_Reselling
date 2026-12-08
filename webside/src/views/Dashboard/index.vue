@@ -2,7 +2,6 @@
   <div class="dashboard">
     <!-- 区间筛选：整页共用一行，不在各图卡片里另设筛选 -->
     <div class="dash-toolbar">
-      <h2 class="page-title">{{ t('dashboard.title') }}</h2>
       <div class="dash-actions">
         <el-radio-group :model-value="days" size="small" @change="selectRange">
           <el-radio-button v-for="d in RANGE_PRESETS" :key="d" :label="d">
@@ -658,12 +657,10 @@ onActivated(load)
 .dash-toolbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px;
   margin-bottom: 16px;
 }
-.page-title { font-size: 20px; }
 .dash-actions {
   display: flex;
   align-items: center;

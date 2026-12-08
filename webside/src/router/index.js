@@ -19,6 +19,7 @@ const routes = [
       // 老地址保留成重定向：收藏夹、聊天记录里贴过的链接照样能打开那一件
       { path: 'cards/:id', redirect: (to) => ({ path: '/cards', query: { open: `card-${to.params.id}` } }) },
       { path: 'devices/:id', redirect: (to) => ({ path: '/cards', query: { ...to.query, open: `device-${to.params.id}` } }) },
+      { path: 'packages', name: 'Packages', component: () => import('@/views/Packages/index.vue'), meta: { titleKey: 'route.packages', icon: 'Box' } },
       { path: 'funds', name: 'Funds', component: () => import('@/views/Funds/index.vue'), meta: { titleKey: 'route.funds', icon: 'Wallet' } },
       { path: 'catalog', name: 'Catalog', component: () => import('@/views/Catalog/index.vue'), meta: { titleKey: 'route.catalog', icon: 'CollectionTag' } },
       { path: 'fx', name: 'Fx', component: () => import('@/views/Fx/index.vue'), meta: { titleKey: 'route.fx', icon: 'TrendCharts' } },

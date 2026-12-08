@@ -142,6 +142,19 @@ export const swapsApi = {
   create: (payload) => http.post('/swaps', payload)
 }
 
+// 包裹打包：打包编号 + 装了哪几张显卡 + 快递单号 + 是否回款（见后端 api/packages_api.py）。
+// 回款只是包裹上的标记，不改卡的状态
+export const packagesApi = {
+  list: () => http.get('/packages'),
+  // 新建弹窗预填的编号，仅供展示；提交时 package_no 留空则后端现编一个
+  nextNo: () => http.get('/packages/next-no'),
+  // { all: true } 连已打款 / 自用 / 意向的卡也列出来（补录老包裹用）
+  candidates: (params) => http.get('/packages/candidates', { params }),
+  create: (payload) => http.post('/packages', payload),
+  update: (id, payload) => http.put(`/packages/${id}`, payload),
+  remove: (id) => http.delete(`/packages/${id}`)
+}
+
 export const optionsApi = {
   enums: () => http.get('/options/enums'),
   brands: () => http.get('/options/brands'),

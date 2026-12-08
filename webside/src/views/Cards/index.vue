@@ -1,9 +1,5 @@
 <template>
   <div class="cards-page">
-    <div class="page-head">
-      <h2 class="page-title">{{ t('route.cards') }}</h2>
-    </div>
-
     <!-- 统计模块：随下方筛选联动，覆盖整个筛选结果（不只当前页），显卡与整机合计。
          手机端不展示——几张卡两列排下来要划掉大半屏才看得到表格。
          顺序是 总收入 / 预计收入 / 预计利润 / 总利润（总成本不单列，利润里已经减掉了），
@@ -1258,14 +1254,6 @@ onActivated(() => {
 .cost-tip div { display: flex; justify-content: space-between; gap: 18px; line-height: 1.9; }
 .cost-tip b { font-variant-numeric: tabular-nums; }
 .cost-tip-sum { border-top: 1px solid rgba(255, 255, 255, 0.2); margin-top: 4px; padding-top: 4px; }
-.page-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 16px;
-}
-.page-title { font-size: 20px; }
-
 /* 顶部统计卡（与 FreeMarket_Manager 库存页同一套版式） */
 .stats-card { margin-bottom: 16px; border-radius: 8px; }
 /* 四张金额卡一排：总收入 / 预计收入 / 预计利润 / 总利润 */

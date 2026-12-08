@@ -3,115 +3,152 @@
        型号上填预计售价，旁边对着「手上还有几件没卖」现算预计收入 / 预计利润——
        填价的时候就能看到这个价意味着什么，不用跑去库存列表里一件件对 -->
   <div class="catalog-page">
-    <h2 class="page-title">{{ t('catalog.title') }}</h2>
-    <p class="pcr-dim intro">{{ t('catalog.intro') }}</p>
-
     <!-- el-tabs 只当标签条用：两块内容都按 active 取当前类型，切类型不重新挂载 -->
     <div class="tabs-row">
       <el-tabs v-model="active" class="catalog-tabs pcr-touch-tabs">
         <el-tab-pane v-for="c in categories" :key="c" :name="c">
           <template #label>
-            {{ t('partType.' + c) }}<span class="pcr-dim tab-count pcr-mono">{{ meta.modelsOf(c).length }}</span>
+            {{ t('partType.' + c) }}<span class="pd-count pcr-mono">{{ meta.modelsOf(c).length }}</span>
           </template>
         </el-tab-pane>
       </el-tabs>
     </div>
 
-    <el-row :gutter="16">
-      <!-- ── 品牌 ─────────────────────────────────────────────────────── -->
-      <el-col :xs="24" :md="7">
-        <el-card shadow="never" class="pane-card">
-          <template #header>
-            {{ t('catalog.brands') }}<span class="pcr-dim head-count">{{ brands.length }}</span>
-          </template>
-          <div class="add-row">
-            <el-input v-model="newBrand" maxlength="64" :placeholder="t('catalog.newBrand')" @keyup.enter="addBrand" />
-            <el-button type="primary" :icon="Plus" :loading="adding.brand" @click="addBrand" />
-          </div>
-          <div class="brand-list">
-            <div v-for="b in brands" :key="b.id" class="brand-item">
-              <span>{{ b.name }}</span>
-              <el-button size="small" text type="danger" :icon="Delete" @click="removeBrand(b)" />
-            </div>
-            <div v-if="!brands.length" class="pcr-dim empty">{{ t('common.noData') }}</div>
-          </div>
-        </el-card>
-      </el-col>
+    <div class="catalog-grid">
+      <!-- ── 品牌：只有名字，排成一片标签，比一行一个省地方得多 ───────────── -->
+      <section class="pane">
+        <div class="pane-head">
+          <span class="pane-title">{{ t('catalog.brands') }}</span>
+          <span class="pd-count pcr-mono">{{ brands.length }}</span>
+        </div>
+        <div class="add-row">
+          <el-input v-model="newBrand" maxlength="64" :placeholder="t('catalog.newBrand')" @keyup.enter="addBrand" />
+          <el-button type="primary" :icon="Plus" :loading="adding.brand" @click="addBrand" />
+        </div>
+        <div class="chip-cloud">
+          <span v-for="b in brands" :key="b.id" class="chip">
+            <span class="chip-name">{{ b.name }}</span>
+            <button type="button" class="chip-del" :aria-label="t('common.delete')" @click="removeBrand(b)">
+              <el-icon><Close /></el-icon>
+            </button>
+          </span>
+          <div v-if="!brands.length" class="pcr-dim empty">{{ t('common.noData') }}</div>
+        </div>
+      </section>
 
       <!-- ── 型号 + 预计售价 ──────────────────────────────────────────── -->
-      <el-col :xs="24" :md="17">
-        <el-card shadow="never" class="pane-card">
-          <template #header>
-            {{ t('catalog.models') }}<span class="pcr-dim head-count">{{ models.length }}</span>
-          </template>
-          <div class="add-row">
+      <section class="pane">
+        <div class="pane-head">
+          <span class="pane-title">{{ t('catalog.models') }}</span>
+          <span class="pd-count pcr-mono">{{ models.length }}</span>
+          <!-- 这一类在库的货按当前预计价全卖掉是什么数：改价时跟着变，缺价的件数一定要标出来，
+               否则会把一个按 0 计了一部分的合计当成完整估算（src/catalog.py） -->
+          <div class="summary">
+            <span class="pd-stat">
+              <span class="pd-stat-k">{{ t('catalog.stock') }}</span>
+              <span class="pd-stat-v pcr-mono">{{ summary.stock }}</span>
+            </span>
+            <template v-if="priced">
+              <el-tooltip :content="t('catalog.expectedRevenueHint')">
+                <span class="pd-stat">
+                  <span class="pd-stat-k">{{ t('catalog.expectedRevenue') }}</span>
+                  <span class="pd-stat-v pcr-mono">{{ cny(summary.revenue) }}</span>
+                </span>
+              </el-tooltip>
+              <el-tooltip v-if="active === 'gpu'" :content="t('catalog.cardsProfitHint')">
+                <span class="pd-stat" :class="statClass(summary.cardsProfit)">
+                  <span class="pd-stat-k">{{ t('catalog.cardsProfit') }}</span>
+                  <span class="pd-stat-v pcr-mono">{{ cny(summary.cardsProfit) }}</span>
+                </span>
+              </el-tooltip>
+              <button v-if="summary.missing" type="button" class="pd-flag warn missing-flag"
+                :title="t('catalog.missingFilterHint')" @click="filter = 'noPrice'">
+                <el-icon><WarningFilled /></el-icon>{{ t('catalog.missingShort', { n: summary.missing }) }}
+              </button>
+            </template>
+          </div>
+        </div>
+
+        <div class="toolbar">
+          <el-input v-model="keyword" clearable :prefix-icon="Search" :placeholder="t('catalog.searchModel')"
+            autocapitalize="off" autocorrect="off" spellcheck="false" class="search" />
+          <el-radio-group v-model="filter" class="filter">
+            <el-radio-button value="all">{{ t('common.all') }}</el-radio-button>
+            <el-radio-button value="inStock">{{ t('catalog.stock') }}</el-radio-button>
+            <el-radio-button v-if="priced" value="noPrice">{{ t('catalog.filterNoPrice') }}</el-radio-button>
+          </el-radio-group>
+          <div class="add-row add-model">
             <el-input v-model="newModel.name" maxlength="128" :placeholder="t('catalog.newModel')" @keyup.enter="addModel" />
             <el-input-number v-if="priced" v-model="newModel.price" :min="0" :precision="2" :controls="false" inputmode="decimal"
               :placeholder="t('catalog.pricePlaceholder')" class="add-price" @keyup.enter="addModel" />
             <el-button type="primary" :icon="Plus" :loading="adding.model" @click="addModel" />
           </div>
+        </div>
 
-          <!-- 宽屏：表格。窄屏换成一张张小卡片，同一批行、同一个改价处理（理由同库存列表） -->
-          <el-table v-if="!isMobile" :data="rows" size="small" v-loading="stockLoading">
-            <el-table-column :label="t('catalog.modelName')" prop="name" min-width="160" />
-            <el-table-column v-if="priced" :label="t('catalog.expectedPrice')" width="150">
-              <template #default="{ row }">
-                <el-input-number :model-value="row.expected_price" :min="0" :precision="2" :controls="false"
-                  inputmode="decimal" size="small" class="price-input" @change="(v) => savePrice(row, v)" />
-              </template>
-            </el-table-column>
-            <el-table-column :label="t('catalog.stock')" min-width="120">
-              <template #default="{ row }">
-                <span v-if="!row.cards && !row.parts" class="pcr-dim">—</span>
-                <span v-else class="stock">
-                  <span v-if="row.cards">{{ t('catalog.stockCards', { n: row.cards }) }}</span>
-                  <span v-if="row.parts">{{ t('catalog.stockParts', { n: row.parts }) }}</span>
-                </span>
-              </template>
-            </el-table-column>
-            <el-table-column v-if="priced" :label="t('catalog.expectedRevenue')" width="130" align="right">
-              <template #default="{ row }"><span class="pcr-mono">{{ cny(row.revenue) }}</span></template>
-            </el-table-column>
-            <el-table-column v-if="active === 'gpu'" width="140" align="right">
-              <template #header>
-                <el-tooltip :content="t('catalog.cardsProfitHint')">
-                  <span class="th-hint">{{ t('catalog.cardsProfit') }}</span>
-                </el-tooltip>
-              </template>
-              <template #default="{ row }">
-                <span class="pcr-mono" :class="profitClass(row.cardsProfit)">{{ cny(row.cardsProfit) }}</span>
-              </template>
-            </el-table-column>
-            <el-table-column width="56">
-              <template #default="{ row }">
-                <el-button size="small" text type="danger" :icon="Delete" @click="removeModel(row)" />
-              </template>
-            </el-table-column>
-            <template #empty><span class="pcr-dim">{{ t('common.noData') }}</span></template>
-          </el-table>
+        <!-- 宽屏：表格。紧凑宽度换成一张张小卡片，同一批行、同一个改价处理（理由同库存列表） -->
+        <el-table v-if="!isCompact" :data="sortedRows" size="small" v-loading="stockLoading"
+          :row-class-name="rowClass" @sort-change="onSort">
+          <el-table-column :label="t('catalog.modelName')" prop="name" min-width="160" sortable="custom" />
+          <el-table-column v-if="priced" :label="t('catalog.expectedPrice')" prop="expected_price" width="160" sortable="custom">
+            <template #default="{ row }">
+              <el-input-number :model-value="row.expected_price" :min="0" :precision="2" :controls="false"
+                inputmode="decimal" size="small" :placeholder="t('catalog.noPrice')"
+                class="price-input" :class="{ 'is-missing': row.missing }" @change="(v) => savePrice(row, v)" />
+            </template>
+          </el-table-column>
+          <el-table-column :label="t('catalog.stock')" prop="total" min-width="130" sortable="custom">
+            <template #default="{ row }">
+              <span v-if="!row.total" class="pcr-dim">—</span>
+              <span v-else class="stock">
+                <span v-if="row.cards" class="stock-tag">{{ t('catalog.stockCards', { n: row.cards }) }}</span>
+                <span v-if="row.parts" class="stock-tag">{{ t('catalog.stockParts', { n: row.parts }) }}</span>
+              </span>
+            </template>
+          </el-table-column>
+          <el-table-column v-if="priced" :label="t('catalog.expectedRevenue')" prop="revenue" width="140"
+            align="right" sortable="custom">
+            <template #default="{ row }"><span class="pcr-mono">{{ cny(row.revenue) }}</span></template>
+          </el-table-column>
+          <el-table-column v-if="active === 'gpu'" prop="cardsProfit" width="150" align="right" sortable="custom">
+            <template #header>
+              <el-tooltip :content="t('catalog.cardsProfitHint')">
+                <span class="th-hint">{{ t('catalog.cardsProfit') }}</span>
+              </el-tooltip>
+            </template>
+            <template #default="{ row }">
+              <span class="pcr-mono" :class="profitClass(row.cardsProfit)">{{ cny(row.cardsProfit) }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column width="52" align="center">
+            <template #default="{ row }">
+              <el-button size="small" text type="danger" :icon="Delete" @click="removeModel(row)" />
+            </template>
+          </el-table-column>
+          <template #empty><span class="pcr-dim">{{ emptyText }}</span></template>
+        </el-table>
 
-          <div v-else class="model-cards" v-loading="stockLoading">
-            <div v-for="row in rows" :key="row.id" class="model-card">
-              <div class="model-card__head">
-                <b>{{ row.name }}</b>
-                <el-button size="small" text type="danger" :icon="Delete" @click="removeModel(row)" />
-              </div>
-              <el-input-number v-if="priced" :model-value="row.expected_price" :min="0" :precision="2" :controls="false"
-                inputmode="decimal" :placeholder="t('catalog.pricePlaceholder')" class="price-input"
-                @change="(v) => savePrice(row, v)" />
-              <div class="model-card__meta pcr-dim">
-                <span v-if="row.cards">{{ t('catalog.stockCards', { n: row.cards }) }}</span>
-                <span v-if="row.parts">{{ t('catalog.stockParts', { n: row.parts }) }}</span>
-                <span v-if="priced">{{ t('catalog.expectedRevenue') }} <b class="pcr-mono">{{ cny(row.revenue) }}</b></span>
-                <span v-if="active === 'gpu'">{{ t('catalog.cardsProfit') }}
-                  <b class="pcr-mono" :class="profitClass(row.cardsProfit)">{{ cny(row.cardsProfit) }}</b></span>
-              </div>
+        <div v-else class="model-cards" v-loading="stockLoading">
+          <div v-for="row in sortedRows" :key="row.id" class="model-card"
+            :class="{ 'is-idle': !row.total, 'is-missing': row.missing }">
+            <div class="model-card__head">
+              <b>{{ row.name }}</b>
+              <span v-if="row.cards" class="stock-tag">{{ t('catalog.stockCards', { n: row.cards }) }}</span>
+              <span v-if="row.parts" class="stock-tag">{{ t('catalog.stockParts', { n: row.parts }) }}</span>
+              <el-button size="small" text type="danger" :icon="Delete" class="model-card__del" @click="removeModel(row)" />
             </div>
-            <div v-if="!rows.length" class="pcr-dim empty">{{ t('common.noData') }}</div>
+            <el-input-number v-if="priced" :model-value="row.expected_price" :min="0" :precision="2" :controls="false"
+              inputmode="decimal" :placeholder="t('catalog.pricePlaceholder')"
+              class="price-input" :class="{ 'is-missing': row.missing }" @change="(v) => savePrice(row, v)" />
+            <div v-if="priced && row.total" class="model-card__meta pcr-dim">
+              <span>{{ t('catalog.expectedRevenue') }} <b class="pcr-mono">{{ cny(row.revenue) }}</b></span>
+              <span v-if="active === 'gpu' && row.cards">{{ t('catalog.cardsProfit') }}
+                <b class="pcr-mono" :class="profitClass(row.cardsProfit)">{{ cny(row.cardsProfit) }}</b></span>
+            </div>
           </div>
-        </el-card>
-      </el-col>
-    </el-row>
+          <div v-if="!sortedRows.length" class="pcr-dim empty">{{ emptyText }}</div>
+        </div>
+      </section>
+    </div>
   </div>
 </template>
 
@@ -120,10 +157,10 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
-import { Delete, Plus } from '@element-plus/icons-vue'
+import { Close, Delete, Plus, Search, WarningFilled } from '@element-plus/icons-vue'
 import { optionsApi } from '@/api'
 import { useMetaStore } from '@/stores/meta'
-import { useIsMobile } from '@/composables/useIsMobile'
+import { useIsCompact } from '@/composables/useIsMobile'
 import { ElMessage } from '@/utils/notify'
 import { cny, profitClass } from '@/utils/format'
 
@@ -131,7 +168,8 @@ const { t } = useI18n()
 const meta = useMetaStore()
 const route = useRoute()
 const router = useRouter()
-const { isMobile } = useIsMobile()
+// 型号表有六列，iPad 竖屏的内容区摆不下，和库存列表一样在紧凑宽度就换卡片
+const { isCompact } = useIsCompact()
 
 // 类型清单由后端下发（schema.CATALOG_CATEGORIES），还没拉到时先给显卡，免得标签条空着闪一下
 const categories = computed(() => meta.enums.catalog_categories?.length ? meta.enums.catalog_categories : ['gpu'])
@@ -168,11 +206,85 @@ const rows = computed(() => models.value.map((m) => {
   const revenue = price === null || !total ? null : price * total
   const cardsProfit = price === null || !s.cards || s.cards_cost_cny === null
     ? null : price * s.cards - s.cards_cost_cny
-  return { ...m, cards: s.cards, parts: s.parts, revenue, cardsProfit }
+  // 手上有货却没填价：合计里这几件按 0 收入计，页面上要把它标出来
+  const missing = priced.value && price === null && total > 0
+  return { ...m, cards: s.cards, parts: s.parts, cards_cost_cny: s.cards_cost_cny, total, revenue, cardsProfit, missing }
 }))
+
+// 整个类型的合计，口径与库存页的预计利润一致（src/catalog.py）：没填价的按 0 收入计入、
+// 并报出缺几件；单卡成本有一张折不出来，利润合计就给「—」，不拿一个偏高的数糊过去
+const summary = computed(() => {
+  let stockN = 0
+  let revenue = 0
+  let missing = 0
+  let profit = 0
+  let profitKnown = true
+  for (const r of rows.value) {
+    stockN += r.total
+    if (r.revenue !== null) revenue += r.revenue
+    if (r.missing) missing += r.total
+    if (r.cards) {
+      if (r.cards_cost_cny === null) profitKnown = false
+      else profit += (r.expected_price ?? 0) * r.cards - r.cards_cost_cny
+    }
+  }
+  return { stock: stockN, revenue, missing, cardsProfit: profitKnown ? profit : null }
+})
+
+function statClass(v) {
+  if (v === null || v === undefined || v === 0) return ''
+  return v > 0 ? 'is-up' : 'is-down'
+}
+
+// ---- 搜索 / 筛选 / 排序：都只是看法，不改字典本身 ----
+const keyword = ref('')
+const filter = ref('all')
+const sort = reactive({ prop: null, order: null })
+
+const visibleRows = computed(() => {
+  const kw = keyword.value.trim().toLowerCase()
+  return rows.value.filter((r) => {
+    if (kw && !r.name.toLowerCase().includes(kw)) return false
+    if (filter.value === 'inStock') return r.total > 0
+    if (filter.value === 'noPrice') return r.expected_price === null
+    return true
+  })
+})
+
+// 自己排而不交给 el-table：没值（没填价、没货）的行不管升降序都沉底，
+// 交给表格的话降序时它们会整片顶到最上面
+const sortedRows = computed(() => {
+  const list = visibleRows.value
+  const { prop, order } = sort
+  if (!prop || !order) return list
+  const dir = order === 'ascending' ? 1 : -1
+  return [...list].sort((a, b) => {
+    const x = a[prop]
+    const y = b[prop]
+    const xEmpty = x === null || x === undefined || (prop === 'total' && !x)
+    const yEmpty = y === null || y === undefined || (prop === 'total' && !y)
+    if (xEmpty || yEmpty) return xEmpty === yEmpty ? 0 : (xEmpty ? 1 : -1)
+    if (typeof x === 'string') return x.localeCompare(y, undefined, { numeric: true, sensitivity: 'base' }) * dir
+    return (x - y) * dir
+  })
+})
+
+function onSort({ prop, order }) {
+  sort.prop = prop
+  sort.order = order
+}
+
+function rowClass({ row }) {
+  if (row.missing) return 'row-missing'
+  return row.total ? '' : 'row-idle'
+}
+
+const emptyText = computed(() => (models.value.length ? t('catalog.noMatch') : t('common.noData')))
 
 watch(active, (v) => {
   router.replace({ query: { ...route.query, type: v } })
+  // 「未填价」只在估价的类型下有，切到别的类型时退回全部，免得列表莫名其妙是空的
+  if (filter.value === 'noPrice' && !priced.value) filter.value = 'all'
   loadStock()
 })
 
@@ -246,46 +358,104 @@ async function savePrice(row, value) {
 </script>
 
 <style scoped>
-.page-title { font-size: 20px; margin-bottom: 6px; }
-.intro { font-size: 13px; line-height: 1.7; margin: 0 0 14px; max-width: 900px; }
-
 .tabs-row { margin-bottom: 16px; }
 .catalog-tabs :deep(.el-tabs__content) { display: none; }
 .catalog-tabs :deep(.el-tabs__header) { margin-bottom: 0; }
 .catalog-tabs :deep(.el-tabs__nav-wrap::after) { background-color: var(--pcr-border); }
-.tab-count { font-size: 11px; margin-left: 5px; }
 
-.pane-card { margin-bottom: 16px; }
-.head-count { font-size: 12px; font-weight: 400; margin-left: 6px; }
-.add-row { display: flex; gap: 8px; margin-bottom: 14px; }
-.add-price { width: 170px; flex: 0 0 auto; }
+/* 品牌只是一串名字，给固定窄栏；型号表吃掉剩下的宽度 */
+.catalog-grid { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 16px; align-items: start; }
+.pane {
+  padding: 14px 16px 16px;
+  border: 1px solid var(--pcr-border);
+  border-radius: 8px;
+  background: var(--pcr-card);
+  min-width: 0;
+}
+.pane-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 28px; margin-bottom: 12px; }
+.pane-title { font-size: 14px; font-weight: 600; color: var(--pcr-text); }
+.pane-head .pd-count { margin-left: 0; }
+.summary { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.missing-flag { border: 0; cursor: pointer; font: inherit; font-size: 12px; }
+.missing-flag:hover { background: rgba(230, 162, 60, 0.2); }
+
+.add-row { display: flex; gap: 8px; }
+.add-price { width: 160px; flex: 0 0 auto; }
 .add-price :deep(.el-input__inner) { text-align: left; }
 
-.brand-list { max-height: 560px; overflow-y: auto; }
-.brand-item {
-  display: flex; align-items: center; justify-content: space-between;
-  padding: 4px 4px 4px 10px; border-bottom: 1px solid #1c2740; font-size: 13px; color: #e6edf7;
+.chip-cloud { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; max-height: 560px; overflow-y: auto; }
+.chip {
+  display: inline-flex; align-items: center; gap: 2px;
+  padding: 0 4px 0 10px; height: 26px;
+  border: 1px solid var(--pcr-border); border-radius: 13px;
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 13px; color: var(--pcr-text);
 }
-.empty { padding: 16px 0; text-align: center; font-size: 13px; }
+.chip-del {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%;
+  background: transparent; color: var(--pcr-text-dim); cursor: pointer;
+  opacity: 0; transition: opacity 0.15s, background-color 0.15s;
+}
+.chip:hover .chip-del, .chip-del:focus-visible { opacity: 1; }
+.chip-del:hover { background: rgba(245, 108, 108, 0.18); color: var(--pcr-loss); }
+.empty { width: 100%; padding: 16px 0; text-align: center; font-size: 13px; }
+
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.search { width: 200px; }
+.add-model { margin-left: auto; }
+.add-model .el-input { width: 200px; }
 
 .price-input { width: 100%; }
 .price-input :deep(.el-input__inner) { text-align: left; }
-.stock { display: inline-flex; gap: 10px; }
+/* 有货没价：输入框描一圈警告色，和顶上的「缺 n 件」对得上 */
+.price-input.is-missing :deep(.el-input__wrapper) { box-shadow: 0 0 0 1px rgba(230, 162, 60, 0.7) inset; }
+.stock { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.stock-tag {
+  padding: 0 7px; border-radius: 8px;
+  background: rgba(91, 140, 255, 0.12); color: #cbd5e1;
+  font-size: 12px; line-height: 20px; white-space: nowrap;
+}
 .th-hint { border-bottom: 1px dashed #5b667a; cursor: help; }
+/* 没货的型号只是候选，压暗一档，让手上有货的那几行先跳出来 */
+:deep(.row-idle) td.el-table__cell { color: var(--pcr-text-dim); }
 
-.model-cards { display: flex; flex-direction: column; gap: 10px; min-height: 60px; }
-.model-card { border: 1px solid var(--pcr-border); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
-.model-card__head { display: flex; align-items: center; justify-content: space-between; color: #e6edf7; }
+.model-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; min-height: 60px; }
+.model-card {
+  border: 1px solid var(--pcr-border); border-radius: 8px; padding: 10px 12px;
+  display: flex; flex-direction: column; gap: 8px; min-width: 0;
+}
+.model-card.is-missing { border-color: rgba(230, 162, 60, 0.5); }
+.model-card.is-idle .model-card__head b { color: var(--pcr-text-dim); }
+.model-card__head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; color: var(--pcr-text); }
+.model-card__head b { font-weight: 600; overflow-wrap: anywhere; }
+.model-card__del { margin-left: auto; }
 .model-card__meta { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; }
-.model-card__meta b { color: #e6edf7; font-weight: 500; }
+.model-card__meta b { color: var(--pcr-text); font-weight: 500; }
+.model-cards .empty { grid-column: 1 / -1; }
 
+/* 触屏没有悬浮：品牌的删除叉常显，热区也放大 */
 @media (hover: none) {
   .add-row .el-button { min-width: 48px; }
+  .chip { height: 32px; border-radius: 16px; }
+  .chip-del { opacity: 1; width: 26px; height: 26px; }
+}
+
+@media (max-width: 1200px) {
+  .catalog-grid { grid-template-columns: minmax(0, 1fr); }
+  .chip-cloud { max-height: none; }
 }
 
 @media (max-width: 768px) {
-  .add-row { flex-wrap: wrap; }
-  .add-row .el-input { flex: 1 1 100%; }
+  .pane { padding: 12px; }
+  .summary { margin-left: 0; width: 100%; }
+  .search { width: auto; flex: 1 1 100%; }
+  .filter { width: 100%; display: flex; }
+  .filter :deep(.el-radio-button) { flex: 1; }
+  .filter :deep(.el-radio-button__inner) { width: 100%; }
+  .add-model { margin-left: 0; width: 100%; flex-wrap: wrap; }
+  .add-model .el-input { width: auto; flex: 1 1 100%; }
   .add-price { flex: 1 1 0; width: auto; }
+  .model-cards { grid-template-columns: minmax(0, 1fr); }
 }
 </style>

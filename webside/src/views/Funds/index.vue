@@ -1,7 +1,6 @@
 <template>
   <div class="funds-page" v-loading="loading">
     <div class="page-head">
-      <h2 class="page-title">{{ t('route.funds') }}</h2>
       <div class="head-actions">
         <el-button :icon="Minus" @click="openDraw()">{{ t('funds.addDraw') }}</el-button>
         <el-button type="primary" :icon="Plus" @click="openInjection()">{{ t('funds.addInjection') }}</el-button>
@@ -47,10 +46,9 @@
             <span class="pcr-dim">{{ t('funds.remaining') }}</span>
             <b class="pcr-mono" :class="{ 'is-owed': row.remaining < 0 }">{{ jpy(row.remaining) }}</b>
           </div>
-          <!-- 用量条：已用 / 投入。欠款时整条变红——钱已经花超了 -->
-          <div class="usage">
-            <div class="usage-bar" :class="{ 'is-owed': row.remaining < 0 }"
-              :style="{ width: usagePct(row) + '%' }" />
+          <!-- 余量条：剩余 / 投入，花光了是空的。欠款时条是空的、底槽变红——钱已经花超了 -->
+          <div class="usage" :class="{ 'is-owed': row.remaining < 0 }">
+            <div class="usage-bar" :style="{ width: remainPct(row) + '%' }" />
           </div>
           <div class="person-metrics">
             <div><span>{{ t('funds.injected') }}</span><b class="pcr-mono">{{ jpy(row.injected) }}</b>
@@ -149,7 +147,7 @@
               <div class="remain-cell">
                 <span class="pcr-mono" :class="{ 'pcr-dim': !row.remaining_amount }">{{ jpy(row.remaining_amount) }}</span>
                 <div class="usage usage--mini">
-                  <div class="usage-bar" :style="{ width: batchUsedPct(row) + '%' }" />
+                  <div class="usage-bar" :style="{ width: batchRemainPct(row) + '%' }" />
                 </div>
               </div>
             </template>
@@ -430,13 +428,17 @@ function toggleContributor(row) {
   contributorFilter.value = contributorFilter.value === key ? null : key
 }
 
-// 已用 / 投入。花超了（余额为负）封顶 100%，红色由样式表达
+// 已用 / 投入，只给「已用」那一格的百分比文字用
 function usagePct(row, asText = false) {
   const pct = row.injected ? Math.min(100, Math.max(0, row.used / row.injected * 100)) : (row.remaining < 0 ? 100 : 0)
   return asText ? pct.toFixed(0) + '%' : pct
 }
-function batchUsedPct(row) {
-  return row.amount ? Math.min(100, Math.max(0, row.used_amount / row.amount * 100)) : 0
+// 余量条画的是「还剩多少」：满 = 一分没动，空 = 花光了。余额为负（欠款）也是空，红色由底槽表达
+function remainPct(row) {
+  return row.injected ? Math.min(100, Math.max(0, row.remaining / row.injected * 100)) : 0
+}
+function batchRemainPct(row) {
+  return row.amount ? Math.min(100, Math.max(0, row.remaining_amount / row.amount * 100)) : 0
 }
 
 const ledgerTab = ref('injections')
@@ -614,8 +616,7 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.page-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; gap: 12px; flex-wrap: wrap; }
-.page-title { font-size: 20px; }
+.page-head { display: flex; align-items: center; margin-bottom: 16px; gap: 12px; flex-wrap: wrap; }
 .head-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .mb { margin-bottom: 12px; }
 .table-card { margin-bottom: 16px; }
@@ -678,9 +679,10 @@ onMounted(() => {
 .person-balance span { font-size: 12px; }
 .person-balance b { font-size: 20px; font-weight: 700; color: var(--pcr-text); overflow-wrap: anywhere; }
 .person-balance b.is-owed { color: var(--pcr-loss); }
-.usage { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.06); overflow: hidden; margin-top: 8px; }
+/* 底槽就是「已用掉」的那段，偏白才看得出来：原来的 6% 白在暗色底上和背景分不开，用光的批次像没画条 */
+.usage { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.35); overflow: hidden; margin-top: 8px; }
 .usage-bar { height: 100%; background: var(--pcr-accent); border-radius: 2px; }
-.usage-bar.is-owed { background: var(--pcr-loss); }
+.usage.is-owed { background: color-mix(in srgb, var(--pcr-loss) 40%, transparent); }
 .usage--mini { width: 64px; margin-top: 0; flex-shrink: 0; }
 .person-metrics {
   display: grid;

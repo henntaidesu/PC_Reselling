@@ -107,6 +107,7 @@ const locale = currentLocale
 const menuItems = [
   { path: '/dashboard', titleKey: 'route.dashboard', icon: 'Odometer' },
   { path: '/cards', titleKey: 'route.cards', icon: 'Cpu' },
+  { path: '/packages', titleKey: 'route.packages', icon: 'Box' },
   { path: '/funds', titleKey: 'route.funds', icon: 'Wallet' },
   { path: '/catalog', titleKey: 'route.catalog', icon: 'CollectionTag' },
   { path: '/fx', titleKey: 'route.fx', icon: 'TrendCharts' },
