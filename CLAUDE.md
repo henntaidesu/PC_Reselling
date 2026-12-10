@@ -7,7 +7,7 @@ PC Reselling Manager：管理从雅虎拍卖 / 煤炉购入、在中国出售的
 
 **业务规则的权威说明在各领域模块的模块 docstring 里**，改逻辑前先读对应的那一份：
 [cards.py](backend/src/cards.py)（汇率口径与金额换算）、[devices.py](backend/src/devices.py)（整机一进多出）、
-[funds.py](backend/src/funds.py)（资金池 FIFO 分摊）、[fx/service.py](backend/src/fx/service.py)（三层取汇率）、
+[funds.py](backend/src/funds.py)（资金池 FIFO 分摊）、[fx/service.py](backend/src/fx/service.py)（今天用中行实时牌价、历史用欧洲央行）、
 [api/inventory_api.py](backend/src/api/inventory_api.py)（合并列表）、[api/packages_api.py](backend/src/api/packages_api.py)（包裹打包，回款不改卡的状态）、[catalog.py](backend/src/catalog.py)（品牌型号字典与预计利润）、[schema.py](backend/src/schema.py) 顶部（状态流转与全部枚举）。
 本文件补充的是这些 docstring 之外的东西——命令、跨文件的结构约定、以及容易踩的坑。
 
@@ -67,7 +67,7 @@ webside (Vue3 + Element Plus, hash 路由)
                       └─ db.py          PyMySQL 连接池（无 ORM，手写 SQL）
                             ├──> MySQL（业务数据 + 全部非 MySQL 配置 + 汇率缓存）
                             ├──> Image_hosting 图床（图片/视频本体）
-                            └──> Frankfurter / ECB（历史牌价）
+                            └──> 中国银行实时牌价（当天）/ Frankfurter·ECB（历史日期）
 ```
 
 打包后同一个进程既是 API 又托管前端 dist（`web_static.py`），开发时前端由 Vite 提供。
@@ -150,6 +150,14 @@ exe 所在目录必须可写，别放进 Program Files。也不用 onedir，发�
   里按「旧标记 → 换算表达式」加一条，让存量数据跟着换过来。
 - **缺汇率不当零**：任何一项该折算却折不出来时，含它的合计返回 `None`（前端显示「—」），
   绝不按 0 计入——那会算出一个看着正常、实际严重偏高的利润。
+
+### 中行牌价定时抓取
+
+中行只公开实时牌价（历史查询要过验证码），所以 `fx/scheduler.py` 起一条后台线程每小时抓一次，
+整行五列存进 `fx_quotes`，**永久保存、不写任何清理逻辑**——错过的钟点再也拿不回来。线程跟着
+`main.py` 的 lifespan 起停，开关是 `app_settings` 的 `fx_boc_schedule`（汇率页上的开关），
+下一次的时间按库里最后一次 `fetched_at` 算，所以重启不会每次都抓一遍。同一次抓取还用
+INSERT IGNORE 补发布当天的 `fx_rates` 日价（一天以第一次取到的为准，不覆盖）。
 
 ### 资金池是全量派生数据
 

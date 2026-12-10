@@ -499,7 +499,20 @@ export default {
     queryDate: 'Date',
     stale: '(carried from {date})',
     noRate: 'No rate for that date',
-    ecbNote: 'ECB reference mid-rate, not the actual exchange rate you get. Enter a manual rate on the card when you need exact cost.'
+    sourceNote: 'Today uses the Bank of China live rate (the column chosen under Source), fetched once and cached. BOC does not publish past rates, so earlier dates use the ECB reference mid-rate. Enter a manual rate on the card when you need exact cost.',
+    schedule: 'Fetch BOC rates hourly',
+    scheduleHint: 'BOC does not publish past rates, so a missed hour is gone for good. Every fetched row is kept permanently.',
+    scheduleOff: 'Stopped, no automatic fetching',
+    scheduleNext: 'Next {time}',
+    scheduleLast: 'Last {time}',
+    scheduleError: 'Last attempt failed: {msg}',
+    quotes: 'BOC Rate Log',
+    quoteCount: '{n} records',
+    fetchNow: 'Fetch now',
+    fetchDone: 'Saved the rate published at {time}',
+    fetchSame: 'BOC has not published a new rate yet (latest {time})',
+    publishedAt: 'Published',
+    quoteCol: { spot_buy: 'TT buy', cash_buy: 'Cash buy', spot_sell: 'TT sell', cash_sell: 'Cash sell', mid: 'BOC conversion' }
   },
   users: {
     title: 'Users',

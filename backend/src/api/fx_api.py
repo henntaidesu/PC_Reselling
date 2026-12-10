@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""汇率查询与缓存管理。"""
+"""汇率查询、缓存管理与中行牌价定时抓取。"""
 
 from __future__ import annotations
 
@@ -11,7 +11,16 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from src import db, settings_store
 from src.auth import require_auth
 from src.fx import BASE, QUOTE, FxError, get_rate, refresh_range
-from src.fx.providers import PROVIDERS
+from src.fx.providers import LIVE_PROVIDERS, PROVIDERS
+from src.fx import scheduler
+from src.fx.service import (
+    QUOTE_COLUMNS,
+    QUOTE_SOURCE,
+    SETTING_AUTO,
+    SETTING_SOURCE,
+    live_source,
+    sources,
+)
 
 router = APIRouter(prefix="/fx", tags=["fx"], dependencies=[Depends(require_auth)])
 
@@ -46,19 +55,24 @@ def history(
     quote: str = Query(default=QUOTE),
 ):
     """读缓存里的一段汇率，用于概览页画走势线。**只读本地，不打网络**——
-    画个图不该触发几十次外部请求；缺的部分由 /fx/refresh 显式补。"""
+    画个图不该触发几十次外部请求；缺的部分由 /fx/refresh 显式补。
+
+    同一天中行与 ECB 都有时只出中行那条，与 get_rate 的取法一致；不然一天两个点，
+    折线在那天来回跳。别的列（用户换过列之前存下的中行价）不读。"""
     if start > end:
         start, end = end, start
+    live, history_source = sources()
     rows = db.query(
         "SELECT rate_date, rate, source FROM fx_rates "
-        "WHERE rate_date BETWEEN %s AND %s AND base = %s AND quote = %s "
-        "ORDER BY rate_date",
-        (start, end, base.upper(), quote.upper()),
+        "WHERE rate_date BETWEEN %s AND %s AND base = %s AND quote = %s AND source IN (%s, %s) "
+        "ORDER BY rate_date, source = %s",
+        (start, end, base.upper(), quote.upper(), live, history_source, live),
     )
+    by_date = {r["rate_date"]: r for r in rows}  # 中行排在同一天的后面，覆盖掉 ECB
     return {
         "items": [
-            {"date": r["rate_date"].isoformat(), "rate": float(r["rate"]), "source": r["source"]}
-            for r in rows
+            {"date": d.isoformat(), "rate": float(r["rate"]), "source": r["source"]}
+            for d, r in by_date.items()
         ]
     }
 
@@ -81,25 +95,109 @@ def refresh(
 
 @router.get("/config")
 def get_config():
+    """``source`` 是当天用的中行列，``available`` 只列这几列（历史固定走 ECB，不给选）；
+    ``labels`` 含 ECB，页面据它标出一个汇率到底是哪个源给的。"""
+    used = sources()
     return {
-        "source": (settings_store.get("fx_source") or "ecb"),
-        "auto_fetch": settings_store.get_bool("fx_auto_fetch", default=True),
+        "source": live_source(),
+        "auto_fetch": settings_store.get_bool(SETTING_AUTO, default=True),
         "available": [
-            {"key": key, "label": cls.label} for key, cls in PROVIDERS.items()
+            {"key": key, "label": cls.label} for key, cls in LIVE_PROVIDERS.items()
         ],
-        "cached_count": int(db.query_scalar("SELECT COUNT(*) AS c FROM fx_rates", default=0) or 0),
+        "labels": {key: cls.label for key, cls in PROVIDERS.items()},
+        "cached_count": int(db.query_scalar(
+            "SELECT COUNT(DISTINCT rate_date) AS c FROM fx_rates WHERE source IN (%s, %s)",
+            used, default=0,
+        ) or 0),
         "cached_range": db.query_one(
-            "SELECT MIN(rate_date) AS min_date, MAX(rate_date) AS max_date FROM fx_rates"
+            "SELECT MIN(rate_date) AS min_date, MAX(rate_date) AS max_date FROM fx_rates "
+            "WHERE source IN (%s, %s)",
+            used,
         ),
+        "schedule": _schedule_status(),
+    }
+
+
+def _iso(value):
+    return value.isoformat(sep=" ") if value else None
+
+
+def _schedule_status():
+    st = scheduler.status()
+    row = db.query_one(
+        "SELECT COUNT(*) AS n, MAX(published_at) AS last_published, MAX(fetched_at) AS last_fetched "
+        "FROM fx_quotes WHERE source = %s",
+        (QUOTE_SOURCE,),
+    ) or {}
+    return {
+        **st,
+        "next_run": _iso(st["next_run"]),
+        "last_attempt": _iso(st["last_attempt"]),
+        "quote_count": int(row.get("n") or 0),
+        "last_published": _iso(row.get("last_published")),
+        "last_fetched": _iso(row.get("last_fetched")),
     }
 
 
 @router.put("/config")
-def set_config(source: Optional[str] = Query(default=None), auto_fetch: Optional[bool] = Query(default=None)):
+def set_config(
+    source: Optional[str] = Query(default=None),
+    auto_fetch: Optional[bool] = Query(default=None),
+    schedule: Optional[bool] = Query(default=None, description="每小时抓中行牌价的开关"),
+):
     if source is not None:
-        if source not in PROVIDERS:
+        if source not in LIVE_PROVIDERS:
             raise HTTPException(status_code=400, detail=f"未知汇率源：{source}")
-        settings_store.set("fx_source", source)
+        settings_store.set(SETTING_SOURCE, source)
     if auto_fetch is not None:
-        settings_store.set("fx_auto_fetch", auto_fetch)
+        settings_store.set(SETTING_AUTO, auto_fetch)
+    if schedule is not None:
+        scheduler.set_enabled(schedule)
     return get_config()
+
+
+@router.get("/quotes")
+def quotes(
+    date: Optional[dt.date] = Query(default=None, description="只看这一天（按发布时间）"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=24, ge=1, le=200),
+):
+    """定时抓下来的中行牌价，新的在前。"""
+    where, params = "source = %s", [QUOTE_SOURCE]
+    if date:
+        where += " AND published_at >= %s AND published_at < %s"
+        params += [date, date + dt.timedelta(days=1)]
+    total = int(db.query_scalar(f"SELECT COUNT(*) AS n FROM fx_quotes WHERE {where}", params, default=0) or 0)
+    columns = list(QUOTE_COLUMNS.values())
+    rows = db.query(
+        f"SELECT id, published_at, fetched_at, {', '.join(columns)} FROM fx_quotes WHERE {where} "
+        "ORDER BY published_at DESC LIMIT %s OFFSET %s",
+        [*params, page_size, (page - 1) * page_size],
+    )
+    return {
+        "total": total,
+        "items": [
+            {
+                "id": r["id"],
+                "published_at": _iso(r["published_at"]),
+                "fetched_at": _iso(r["fetched_at"]),
+                **{c: (float(r[c]) if r[c] is not None else None) for c in columns},
+            }
+            for r in rows
+        ],
+    }
+
+
+@router.post("/quotes/fetch")
+def fetch_quote_now():
+    """立即抓一次。抓完叫醒定时线程重新排期，下一次定时就从这次往后数一小时。"""
+    try:
+        result = scheduler.run_once()
+    except FxError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    scheduler.wake()
+    return {
+        "published_at": _iso(result["published_at"]),
+        "inserted": result["inserted"],
+        "schedule": _schedule_status(),
+    }

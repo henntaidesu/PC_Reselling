@@ -115,7 +115,9 @@ export const fxApi = {
   history: (params) => http.get('/fx/history', { params }),
   refresh: (params) => http.post('/fx/refresh', null, { params }),
   getConfig: () => http.get('/fx/config'),
-  setConfig: (params) => http.put('/fx/config', null, { params })
+  setConfig: (params) => http.put('/fx/config', null, { params }),
+  quotes: (params) => http.get('/fx/quotes', { params }),
+  fetchQuote: () => http.post('/fx/quotes/fetch')
 }
 
 // 资金池：注资、扣款与 FIFO 分摊。写操作的响应里直接带回重算后的总账与两张明细表，

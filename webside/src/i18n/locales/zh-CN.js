@@ -499,7 +499,20 @@ export default {
     queryDate: '日期',
     stale: '（回退自 {date}）',
     noRate: '取不到该日汇率',
-    ecbNote: '欧洲央行参考中间价，非实际换汇成交价；需要精确成本时可在卡片上手工填写汇率'
+    sourceNote: '今天按中国银行实时牌价（「数据源」里选的那一列）取一次入库；中行不公开历史牌价，更早的日期用欧洲央行参考中间价。需要精确成本时可在卡片上手工填写汇率',
+    schedule: '每小时获取中行牌价',
+    scheduleHint: '中行不公开历史牌价，错过就拿不到了；抓到的整行永久保存',
+    scheduleOff: '已停止，不再自动获取',
+    scheduleNext: '下次 {time}',
+    scheduleLast: '上次 {time}',
+    scheduleError: '上次失败：{msg}',
+    quotes: '中行牌价记录',
+    quoteCount: '共 {n} 条',
+    fetchNow: '立即获取',
+    fetchDone: '已存入 {time} 发布的牌价',
+    fetchSame: '中行还没有发布新牌价（最新 {time}）',
+    publishedAt: '发布时间',
+    quoteCol: { spot_buy: '现汇买入', cash_buy: '现钞买入', spot_sell: '现汇卖出', cash_sell: '现钞卖出', mid: '中行折算价' }
   },
   users: {
     title: '用户',

@@ -10,10 +10,10 @@
           </div>
           <div class="today-rate" v-else>—</div>
           <div class="today-date pcr-dim" v-if="today">
-            {{ today.rate_date }}
+            {{ today.rate_date }} · {{ sourceLabel(today.source) }}
             <span v-if="today.stale">{{ t('fx.stale', { date: today.rate_date }) }}</span>
           </div>
-          <p class="ecb-note pcr-dim">{{ t('fx.ecbNote') }}</p>
+          <p class="source-note pcr-dim">{{ t('fx.sourceNote') }}</p>
         </el-card>
 
         <el-card shadow="never" class="query-card">
@@ -24,7 +24,7 @@
           </div>
           <div v-if="queryResult" class="query-result pcr-mono">
             {{ formatRate(queryResult.rate) }}
-            <span class="pcr-dim">（{{ queryResult.rate_date }}<template v-if="queryResult.stale"> {{ t('fx.stale', { date: queryResult.rate_date }) }}</template>）</span>
+            <span class="pcr-dim">（{{ queryResult.rate_date }} · {{ sourceLabel(queryResult.source) }}<template v-if="queryResult.stale"> {{ t('fx.stale', { date: queryResult.rate_date }) }}</template>）</span>
           </div>
           <div v-else-if="queried" class="pcr-dim">{{ t('fx.noRate') }}</div>
         </el-card>
@@ -56,6 +56,14 @@
             <span>{{ t('fx.autoFetch') }}<br /><small class="pcr-dim">{{ t('fx.autoFetchHint') }}</small></span>
             <el-switch v-model="config.auto_fetch" @change="saveConfig" />
           </div>
+          <div class="cfg-row cfg-row--inline">
+            <span>
+              {{ t('fx.schedule') }}<br />
+              <small class="pcr-dim">{{ scheduleText }}</small>
+              <small v-if="config.schedule.last_error" class="sched-error"><br />{{ t('fx.scheduleError', { msg: config.schedule.last_error }) }}</small>
+            </span>
+            <el-switch v-model="config.schedule.enabled" @change="saveConfig" />
+          </div>
           <div class="cfg-row">
             <span>{{ t('fx.cachedRange') }}</span>
             <span class="pcr-dim pcr-mono">
@@ -66,13 +74,61 @@
         </el-card>
       </el-col>
     </el-row>
+
+    <!-- 定时抓下来的中行牌价，永久保存。中行不公开历史，这张表就是唯一的记录 -->
+    <el-card shadow="never" class="quotes-card">
+      <template #header>
+        <div class="quotes-head">
+          <span>{{ t('fx.quotes') }} <small class="pcr-dim">{{ t('fx.quoteCount', { n: quoteTotal }) }}</small></span>
+          <div class="quotes-tools">
+            <el-date-picker v-model="quoteDate" type="date" value-format="YYYY-MM-DD" size="small" clearable
+              :placeholder="t('fx.queryDate')" :editable="!isTouch" class="quotes-date" @change="reloadQuotes" />
+            <el-button size="small" type="primary" :icon="Download" :loading="fetching" @click="fetchNow">{{ t('fx.fetchNow') }}</el-button>
+          </div>
+        </div>
+      </template>
+
+      <!-- 六列在手机上排不下，换成一条一块：同一批数据、同一个分页，只是另一种排法 -->
+      <div v-if="isMobile" class="quote-list" v-loading="quotesLoading">
+        <div v-for="q in quotes" :key="q.id" class="quote-item">
+          <div class="quote-time pcr-mono">{{ q.published_at }}</div>
+          <div class="quote-grid">
+            <div v-for="c in QUOTE_COLS" :key="c" :class="{ 'is-live': c === liveCol }">
+              <span class="pcr-dim">{{ t('fx.quoteCol.' + c) }}</span>
+              <b class="pcr-mono">{{ q[c] == null ? '—' : formatRate(q[c]) }}</b>
+            </div>
+          </div>
+        </div>
+        <el-empty v-if="!quotes.length && !quotesLoading" :description="t('common.noData')" :image-size="60" />
+      </div>
+      <el-table v-else :data="quotes" v-loading="quotesLoading" size="small">
+        <el-table-column :label="t('fx.publishedAt')" prop="published_at" min-width="160" />
+        <el-table-column v-for="c in QUOTE_COLS" :key="c" :label="t('fx.quoteCol.' + c)" min-width="100" align="right"
+          :class-name="c === liveCol ? 'is-live' : ''">
+          <template #default="{ row }"><span class="pcr-mono">{{ row[c] == null ? '—' : formatRate(row[c]) }}</span></template>
+        </el-table-column>
+        <template #empty><span class="pcr-dim">{{ t('common.noData') }}</span></template>
+      </el-table>
+
+      <div v-if="quoteTotal > quotePageSize" class="pager">
+        <el-pagination
+          v-model:current-page="quotePage"
+          :page-size="quotePageSize"
+          :total="quoteTotal"
+          :layout="isMobile ? 'prev, pager, next' : 'total, prev, pager, next'"
+          :pager-count="isMobile ? 5 : 7"
+          background
+          @current-change="loadQuotes"
+        />
+      </div>
+    </el-card>
   </div>
 </template>
 
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Refresh } from '@element-plus/icons-vue'
+import { Download, Refresh } from '@element-plus/icons-vue'
 import { fxApi } from '@/api'
 import { ElMessage } from '@/utils/notify'
 import { RATE_UNIT, formatRate } from '@/utils/format'
@@ -88,7 +144,60 @@ const loading = ref(false)
 const refreshing = ref(false)
 const today = ref(null)
 const history = ref([])
-const config = ref({ source: 'ecb', auto_fetch: true, available: [], cached_count: 0, cached_range: null })
+const config = ref({ source: '', auto_fetch: true, available: [], labels: {}, cached_count: 0, cached_range: null, schedule: { enabled: true } })
+
+// 今天用中行、历史日期用欧洲央行（规则在后端 fx/service.py），所以每个数都要标出是谁给的
+const sourceLabel = (key) => config.value.labels?.[key] || key
+
+// 定时任务的状态一行字：开着时给「下次 / 上次」，关着时只说已停止
+const shortTime = (v) => String(v).slice(5, 16)
+const scheduleText = computed(() => {
+  const sc = config.value.schedule || {}
+  if (!sc.enabled) return t('fx.scheduleOff')
+  const parts = []
+  if (sc.next_run) parts.push(t('fx.scheduleNext', { time: shortTime(sc.next_run) }))
+  if (sc.last_fetched) parts.push(t('fx.scheduleLast', { time: shortTime(sc.last_fetched) }))
+  return parts.join(' · ') || t('fx.scheduleHint')
+})
+
+// fx_quotes 的五列，顺序同中行牌价页；当前选中的那一列高亮
+const QUOTE_COLS = ['spot_buy', 'cash_buy', 'spot_sell', 'cash_sell', 'mid']
+const liveCol = computed(() => String(config.value.source || '').replace(/^boc_/, ''))
+const quotes = ref([])
+const quoteTotal = ref(0)
+const quotePage = ref(1)
+const quotePageSize = 24
+const quoteDate = ref(null)
+const quotesLoading = ref(false)
+const fetching = ref(false)
+
+async function loadQuotes() {
+  quotesLoading.value = true
+  try {
+    const res = await fxApi.quotes({ page: quotePage.value, page_size: quotePageSize, date: quoteDate.value || undefined })
+    quotes.value = res.items
+    quoteTotal.value = res.total
+  } catch { /* 拦截器已提示 */ } finally {
+    quotesLoading.value = false
+  }
+}
+
+function reloadQuotes() {
+  quotePage.value = 1
+  loadQuotes()
+}
+
+async function fetchNow() {
+  fetching.value = true
+  try {
+    const res = await fxApi.fetchQuote()
+    config.value.schedule = res.schedule
+    ElMessage.success(t(res.inserted ? 'fx.fetchDone' : 'fx.fetchSame', { time: res.published_at }))
+    await loadQuotes()
+  } catch { /* 拦截器已提示 */ } finally {
+    fetching.value = false
+  }
+}
 
 const queryDate = ref(null)
 const queryResult = ref(null)
@@ -169,12 +278,16 @@ async function doQuery() {
 
 async function saveConfig() {
   try {
-    config.value = await fxApi.setConfig({ source: config.value.source, auto_fetch: config.value.auto_fetch })
+    config.value = await fxApi.setConfig({
+      source: config.value.source,
+      auto_fetch: config.value.auto_fetch,
+      schedule: config.value.schedule.enabled
+    })
     ElMessage.success(t('common.saved'))
   } catch { /* 拦截器已提示 */ }
 }
 
-onMounted(loadAll)
+onMounted(() => { loadAll(); loadQuotes() })
 </script>
 
 <style scoped>
@@ -183,7 +296,7 @@ onMounted(loadAll)
 .today-rate { font-size: 26px; color: #e6edf7; font-weight: 600; }
 .today-rate .unit { font-size: 14px; color: #8a94a6; font-weight: 400; }
 .today-date { font-size: 12px; margin-top: 8px; }
-.ecb-note { font-size: 12px; margin-top: 14px; line-height: 1.6; padding: 0 12px; }
+.source-note { font-size: 12px; margin-top: 14px; line-height: 1.6; padding: 0 12px; }
 .query-card :deep(.el-card__body) { padding-top: 12px; }
 .query-row { margin-bottom: 10px; }
 .full { width: 100% !important; }
@@ -194,6 +307,20 @@ onMounted(loadAll)
 .cfg-row:last-child { border-bottom: none; }
 .cfg-row > span { color: #c7d0de; font-size: 14px; }
 .cfg-select { width: 220px !important; }
+.sched-error { color: var(--el-color-danger); }
+.quotes-card { margin-top: 16px; }
+.quotes-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.quotes-tools { display: flex; gap: 8px; align-items: center; }
+.quotes-date { width: 150px !important; }
+.quotes-card :deep(td.is-live), .quotes-card :deep(th.is-live) { color: #5b8cff; }
+.pager { display: flex; justify-content: flex-end; margin-top: 12px; }
+.quote-item { padding: 10px 0; border-bottom: 1px solid #1c2740; }
+.quote-item:last-child { border-bottom: none; }
+.quote-time { font-size: 13px; color: #c7d0de; margin-bottom: 6px; }
+.quote-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px 10px; font-size: 12px; }
+.quote-grid > div { display: flex; flex-direction: column; }
+.quote-grid b { font-size: 14px; font-weight: 500; color: #e6edf7; }
+.quote-grid .is-live b { color: #5b8cff; }
 
 /* iPad 横屏（≥992 左右分栏）左列只有 250～300px，26px 的「100 日元 = 4.3210 人民币」
    会在等号处折行，看着像两个数 */
@@ -216,6 +343,9 @@ onMounted(loadAll)
   /* 「100 日元 = 4.3210 人民币」连币种一共十来个字符，26px 下在窄屏上会折行，
      折行之后等号两边各占一行，看着像两个数 */
   .today-rate { font-size: 21px; }
-  .ecb-note { padding: 0; }
+  .source-note { padding: 0; }
+  .quotes-tools { width: 100%; }
+  .quotes-date { flex: 1; width: auto !important; }
+  .pager { justify-content: center; }
 }
 </style>

@@ -499,7 +499,20 @@ export default {
     queryDate: '日付',
     stale: '（{date} から引き継ぎ）',
     noRate: 'その日のレートを取得できません',
-    ecbNote: '欧州中央銀行の参考中値であり実際の両替レートではありません。正確な原価が必要な場合はカードで手動入力してください'
+    sourceNote: '当日は中国銀行のリアルタイムレート（「データソース」で選んだ列）を一度取得して保存します。中国銀行は過去のレートを公開していないため、過去の日付は欧州中央銀行の参考中値を使います。正確な原価が必要な場合はカードで手動入力してください',
+    schedule: '中国銀行レートを毎時取得',
+    scheduleHint: '中国銀行は過去のレートを公開していないため、取り逃すと二度と取得できません。取得した行は永久保存します',
+    scheduleOff: '停止中（自動取得しません）',
+    scheduleNext: '次回 {time}',
+    scheduleLast: '前回 {time}',
+    scheduleError: '前回失敗：{msg}',
+    quotes: '中国銀行レート記録',
+    quoteCount: '全 {n} 件',
+    fetchNow: '今すぐ取得',
+    fetchDone: '{time} 発表のレートを保存しました',
+    fetchSame: '中国銀行はまだ新しいレートを発表していません（最新 {time}）',
+    publishedAt: '発表時刻',
+    quoteCol: { spot_buy: '電信買', cash_buy: '現金買', spot_sell: '電信売', cash_sell: '現金売', mid: '中行換算レート' }
   },
   users: {
     title: 'ユーザー',

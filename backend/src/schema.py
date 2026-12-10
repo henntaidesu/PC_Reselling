@@ -580,6 +580,29 @@ _TABLES: List[Tuple[str, str]] = [
         """,
     ),
     (
+        "fx_quotes",
+        """
+        CREATE TABLE IF NOT EXISTS fx_quotes (
+            id           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+            source       VARCHAR(16) NOT NULL DEFAULT 'boc',
+            base         VARCHAR(3) NOT NULL,
+            quote        VARCHAR(3) NOT NULL,
+            published_at DATETIME NOT NULL COMMENT '牌价的发布时间（北京时间），不是抓取时间',
+            spot_buy     DECIMAL(18,8) NULL COMMENT '现汇买入价，以下五列口径同 fx_rates.rate',
+            cash_buy     DECIMAL(18,8) NULL COMMENT '现钞买入价',
+            spot_sell    DECIMAL(18,8) NULL COMMENT '现汇卖出价',
+            cash_sell    DECIMAL(18,8) NULL COMMENT '现钞卖出价',
+            mid          DECIMAL(18,8) NULL COMMENT '中行折算价',
+            fetched_at   DATETIME NOT NULL COMMENT '本机抓到它的时间，定时任务据此算下一次',
+            PRIMARY KEY (id),
+            UNIQUE KEY uk_fx_quotes (source, base, quote, published_at),
+            KEY idx_fx_quotes_published (published_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+          COMMENT='中行牌价快照，定时任务每小时抓一条，**永久保存、不清理**。中行不公开历史牌价，
+                   错过的就再也拿不到了；同一次发布抓到两遍按唯一键只留一条'
+        """,
+    ),
+    (
         "fund_contributors",
         """
         CREATE TABLE IF NOT EXISTS fund_contributors (
