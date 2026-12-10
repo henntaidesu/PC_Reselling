@@ -242,8 +242,8 @@ def compute_money(device: Dict[str, Any], parts: List[Dict[str, Any]]) -> Dict[s
         "recovery": recovery,
         "part_count": part_count,
         "sold_count": sold_count,
-        # 部件全部处理完（卖掉，或留着自用——见 cards.is_settled），利润才是最终数字；
-        # 否则它只是「目前收回了多少」。自用的那几件没有收入，已售件数里不算它们
+        # 部件全部处理完（卖掉，或售价空着的已打款——见 cards.is_settled），利润才是最终数字；
+        # 否则它只是「目前收回了多少」。已售件数只数填了售价的
         "settled": part_count > 0 and done_count == part_count,
         "incomplete": cost_incomplete or revenue_incomplete,
         # 采购成本是按资金池的注资汇率算的（前端据此标注，别让人以为用的是当日牌价）
@@ -266,7 +266,7 @@ def expected_money(parts: List[Dict[str, Any]], money: Dict[str, Any],
     """整台按预计售价卖完能赚多少（口径见 src.catalog）。
 
     已卖的部件用实际售价，没处理的显卡 / 内存部件按预计售价 × 数量（别的类型不估，见
-    catalog.PRICED_CATEGORIES），自用的没有收入。没处理却查不到预计售价的按 0 收入计入——与库存页总利润同一个口径（inventory_api.stats），只会偏
+    catalog.PRICED_CATEGORIES），售价空着的已打款没有收入。没处理却查不到预计售价的按 0 收入计入——与库存页总利润同一个口径（inventory_api.stats），只会偏
     保守、不会虚高；缺几件由 ``expected_missing`` 报给页面标出来，别让人把它当成完整的估算。
     """
     out: Dict[str, Any] = {

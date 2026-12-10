@@ -304,7 +304,7 @@ import { useI18n } from 'vue-i18n'
 import { ElMessageBox } from 'element-plus'
 import { Back, Delete, Picture, Plus, WarningFilled } from '@element-plus/icons-vue'
 import { devicesApi, systemApi } from '@/api'
-import { SELF_USE_STATUSES, cny, formatMoney, formatRate, profitClass } from '@/utils/format'
+import { DONE_STATUSES, cny, formatMoney, formatRate, profitClass } from '@/utils/format'
 import { ElMessage } from '@/utils/notify'
 import { DEFAULT_PART_TYPES, PART_TABS, hasPartContent, isBlankPart, partTab, partTitle } from '@/constants/parts'
 import { useAutoSave } from '@/composables/useAutoSave'
@@ -570,11 +570,11 @@ function partSale(part) {
   return formatMoney(part.sale_amount, part.sale_currency)
 }
 
-// 部件一览右边那一格：卖了显示售价；自用的写「自用」——它不用填售价，标红只会一直催人；
+// 部件一览右边那一格：卖了显示售价；售价空着的已打款（留着自用的）写状态——它不用填售价，标红只会一直催人；
 // 填了内容还没卖的才标红「未出售」
 function partState(part) {
   if (isSold(part)) return { text: partSale(part), cls: '' }
-  if (SELF_USE_STATUSES.has(part.status)) return { text: t('status.self_use'), cls: 'pcr-dim' }
+  if (DONE_STATUSES.has(part.status)) return { text: t('status.' + part.status), cls: 'pcr-dim' }
   if (hasPartContent(part)) return { text: t('device.unsold'), cls: 'pl-unsold' }
   return { text: '', cls: '' }
 }

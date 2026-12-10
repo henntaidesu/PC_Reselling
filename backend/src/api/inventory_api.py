@@ -70,7 +70,7 @@ def _card_item(row: Dict[str, Any], media: List[Dict[str, Any]],
         "part_count": 1,
         "sold_count": 1 if row.get("sale_amount") is not None else 0,
         "sold": row["status"] in cards.SOLD_STATUSES or row.get("sale_amount") is not None,
-        # 一张卡卖掉就没有后续了，所以「卖了 = 已结清」；留着自用的也一样，不再算在库
+        # 一张卡卖掉就没有后续了，所以「卖了 = 已结清」；售价空着的已打款（原来的自用）也一样，不再算在库
         "settled": cards.is_settled(row),
         "cost_total_cny": money["cost_total_cny"],
         # 同一笔成本的日元口径。货是在日本买的，对着日站的成交价复核时看日元才顺手
@@ -229,8 +229,8 @@ def _solo_part(part_item: Dict[str, Any], device_item: Dict[str, Any],
                media: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     """把整机里的一个部件**单独列成一行**（按状态筛选时——整机没有状态，命中的只能是部件）。
 
-    为什么不干脆出整机那一行：筛「已回国」的人要的是「现在手上有哪几件回国了」，
-    整机里已回国的是那块显卡，把整台机器（连同还在日本的其他部件）列出来等于答非所问。
+    为什么不干脆出整机那一行：筛「回国中」的人要的是「现在哪几件在回国路上」，
+    整机里回国中的是那块显卡，把整台机器（连同还在日本的其他部件）列出来等于答非所问。
     所以这一行只是部件本身，另带 ``parent`` 让前端能标出来自哪台、点开时进那台整机。
 
     购入日、池内扣除这几样部件自己没有，取整机的——它们本来就是整机这一笔买卖上的
@@ -354,7 +354,7 @@ def _part_ok(part: Dict[str, Any], device: Dict[str, Any], f: Dict[str, Any],
              statuses: List[str], part_type: Optional[str]) -> bool:
     """一个部件自己是否满足筛选（类型、状态、品牌、型号、关键词）。
 
-    这些条件必须落在**同一个**部件上：「已回国的内存」不能被「有内存、另有个已回国的
+    这些条件必须落在**同一个**部件上：「回国中的内存」不能被「有内存、另有个回国中的
     显卡」冒充。关键词既可以对上部件本身，也可以对上它所属整机的编号 / 名称——
     「DEV-2026-0009 里的内存」这种找法很常见。
     """

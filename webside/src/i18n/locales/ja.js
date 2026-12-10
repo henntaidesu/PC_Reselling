@@ -59,17 +59,12 @@ export default {
     ssoFailed: 'ポータルログインに失敗しました：'
   },
   status: {
-    intent: '購入予定',
     purchased: '購入済み',
-    pending_test: 'テスト待ち',
     test_passed: 'テスト合格',
     test_failed: 'テスト不合格',
     returning: '帰国輸送中',
-    returned: '帰国済み',
-    forwarding: '転送中',
-    received: '受取済み',
-    paid: '入金済み',
-    self_use: '自分用'
+    shipped: '発送済み',
+    paid: '入金済み'
   },
   category: {
     appearance: '外観',
@@ -152,7 +147,6 @@ export default {
     poolReturnTo: "日本円で売却：売却日のレートで「{name}」の資金プールに還流します。",
     poolReturnNoOwner: "日本円で売却しましたが、所有者が未設定のため資金プールには還流しません。",
     poolReturnNeedDate: "日本円で売却：売却日を入力すると、その日のレートで資金プールに還流します。",
-    selfUseNoSale: "自分用のため売却情報は不要です。売ることにしたら、状態を変えれば入力できます。"
   },
   inv: {
     kind: '種別',
@@ -250,7 +244,7 @@ export default {
     revenue: '回収済',
     profit: '損益',
     recovery: '回収率',
-    settledHint: '全パーツが売却済みか自分用です。これがこの機器の最終損益です。',
+    settledHint: '全パーツの処理が完了しました。これがこの機器の最終損益です。',
     addPart: 'パーツを追加',
     addPartOfType: '{name}を追加'
   },
@@ -380,7 +374,7 @@ export default {
     missingFilterHint: '在庫があるのに予想売価がない点数です。合計では売上 0 として計算しています。クリックで売価未設定の型番だけを表示'
   },
   package: {
-    noCandidates: '追加できるGPUがありません（他の梱包に入っているもの・入金済み・自用は表示されません）',
+    noCandidates: '追加できるGPUがありません（他の梱包に入っているもの・入金済みは表示されません）',
     addCard: 'GPUを追加',
     noCards: 'まだGPUが入っていません。ここをクリックして追加',
     valueFromCards: '価値が未保存のため、中のGPUの合計を表示',

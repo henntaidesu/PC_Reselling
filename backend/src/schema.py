@@ -22,31 +22,33 @@ log = logging.getLogger(__name__)
 
 # ── 枚举取值（后端唯一事实来源，前端通过 /options 端点拿）────────────────── #
 
-# 状态是**一条单线**：意向购入 → 已购入 → 待测试 → 测试通过 / 测试不通过 → 回国中
-# → 转寄中 → 已签收 → 已打款。「已签收」「已打款」是中国买家的动作，走到「已打款」这笔生意才算完。
+# 状态是**一条单线**：已购入 → 测试通过 / 测试不通过 → 回国中 → 已寄出 → 已打款。
+# 「已寄出」是发给中国买家了（算卖出），「已打款」是买家付了钱，走到这里这笔生意才算完。
 # 「测试不通过」是分叉终点，通常不会再往后走（卡有问题，退货或另行处理）。
 #
-# 「意向购入」是唯一一个**东西还不是自己的**状态：看上了、还没拍下/还没付钱，先建一行把
-# 链接与心理价位记下来。它不参与任何金额口径上的特殊处理——成本、利润、资金池一律只看
-# 金额字段填没填，所以给意向行填了价，池子就会把这笔钱算成已花出去；要预留预算是想要的
-# 行为就填，不想占用就别填价。新建的草稿默认仍是「已购入」（绝大多数记录是买完才录的）。
+# 「已打款」**不填售价也算处理完了**（cards.is_settled）：原来的「自用」并进了这里——
+# 留着自己用的货标成已打款、售价空着，就是一笔没有收入的结清。
 #
-# 「自用」是另一个分叉终点：东西留下来自己用，不再往下走转卖流程，哪一步都可能拐进来，
-# 所以排在单线后面而不是插在中间。自用的货**不用填售价也算处理完了**：不在库、整机不因
-# 它结不了清（cards.is_settled）；但没有收入，售出件数和收入合计里都不算它。
+# 曾经有过的意向购入 / 待测试 / 已回国 / 转寄中 / 已签收 / 自用 六个状态已经去掉，
+# 存量数据由 _migrate_simplified_statuses 换成新值。
 CARD_STATUSES: List[str] = [
-    "intent",         # 意向购入（还没买下）
     "purchased",      # 已购入
-    "pending_test",   # 待测试
     "test_passed",    # 测试通过
     "test_failed",    # 测试不通过
     "returning",      # 回国中
-    "returned",       # 已回国
-    "forwarding",     # 转寄中
-    "received",       # 已签收（买家）
+    "shipped",        # 已寄出（发给买家）
     "paid",           # 已打款（买家）
-    "self_use",       # 自用（留下自己用，不再出售）
 ]
+
+# 去掉的状态 → 并入的状态。只能往这里加，别删：老库可能隔了好几个版本才升级上来。
+_RETIRED_STATUSES: Dict[str, str] = {
+    "intent": "purchased",
+    "pending_test": "purchased",
+    "returned": "returning",
+    "forwarding": "shipped",
+    "received": "shipped",
+    "self_use": "paid",
+}
 
 # 图片/视频分类。顺序即前端标签页顺序。
 MEDIA_CATEGORIES: List[str] = [
@@ -1476,8 +1478,29 @@ def init() -> None:
     # 必须在 _migrate_shares_to_owner（它写的还是名字）之后、_sync_sale_returns 之前：
     # 回流同步按 owner_id 找人，id 还没填的话会把全部回流当成「没有归属人」删掉
     _migrate_owner_to_users()
+    _migrate_simplified_statuses()
     _sync_sale_returns()
     _seed()
+
+
+def _migrate_simplified_statuses() -> None:
+    """把已去掉的状态换成并入的那个（_RETIRED_STATUSES）。
+
+    它改存量数据却不用像 _migrate_fx_rate_direction 那样记标记：换过去的值都是现行状态，
+    而老状态再也写不进来（各处 validate_status 只认 CARD_STATUSES），跑多少遍结果都一样。
+    状态日志也一起换，否则时间轴上会出现已经没有译文的裸 key。
+    """
+    targets = [
+        ("cards", "status"), ("devices", "status"), ("device_parts", "status"),
+        ("card_status_logs", "from_status"), ("card_status_logs", "to_status"),
+        ("device_status_logs", "from_status"), ("device_status_logs", "to_status"),
+    ]
+    for old, new in _RETIRED_STATUSES.items():
+        for table, column in targets:
+            # 表名列名来自上面的常量，不是用户输入
+            changed = db.execute(f"UPDATE {table} SET {column} = %s WHERE {column} = %s", (new, old))
+            if changed:
+                log.info("状态迁移：%s.%s %s → %s，%d 行", table, column, old, new, changed)
 
 
 def _cleanup_stale_drafts() -> None:

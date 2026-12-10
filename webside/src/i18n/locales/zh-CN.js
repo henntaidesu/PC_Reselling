@@ -59,17 +59,12 @@ export default {
     ssoFailed: '门户登录失败：'
   },
   status: {
-    intent: '意向购入',
     purchased: '已购入',
-    pending_test: '待测试',
     test_passed: '测试通过',
     test_failed: '测试不通过',
     returning: '回国中',
-    returned: '已回国',
-    forwarding: '转寄中',
-    received: '已签收',
-    paid: '已打款',
-    self_use: '自用'
+    shipped: '已寄出',
+    paid: '已打款'
   },
   category: {
     appearance: '显卡外观',
@@ -152,7 +147,6 @@ export default {
     poolReturnTo: "以日元出售：售价按出售日汇率回流到「{name}」的资金池。",
     poolReturnNoOwner: "以日元出售，但没有归属人，售价不回流资金池。",
     poolReturnNeedDate: "以日元出售：填写出售日期后，售价按当天汇率回流资金池。",
-    selfUseNoSale: "自用，不出售，出售信息不用填。之后真要卖，把状态改掉就能填。"
   },
   inv: {
     kind: '类型',
@@ -250,7 +244,7 @@ export default {
     revenue: '已收回',
     profit: '盈亏',
     recovery: '回本率',
-    settledHint: '部件都已售出或自用，这就是这台设备的最终盈亏。',
+    settledHint: '部件都已处理完，这就是这台设备的最终盈亏。',
     addPart: '添加部件',
     addPartOfType: '添加{name}'
   },
@@ -380,7 +374,7 @@ export default {
     missingFilterHint: '在库却还没有预计售价的件数，这些按 0 收入计入合计；点一下只看未填价的型号'
   },
   package: {
-    noCandidates: '没有可添加的显卡（已装进别的包裹、已打款、自用的卡不列出）',
+    noCandidates: '没有可添加的显卡（已装进别的包裹、已打款的卡不列出）',
     addCard: '添加显卡',
     noCards: '还没有装卡，点这里添加',
     valueFromCards: '未保存价值，按包裹里的显卡合计',

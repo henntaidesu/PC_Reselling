@@ -157,9 +157,7 @@
         </section>
         <section class="pd-card">
           <div class="pd-card-head"><span class="pd-card-title">{{ t('detail.modSale') }}</span></div>
-          <!-- 自用的不出售：这张卡里的四格收起来，换成一句说明（理由见 selfUse） -->
-          <div v-if="selfUse" class="pd-note">{{ t('card.selfUseNoSale') }}</div>
-          <el-form v-else label-position="top" size="small" class="pd-form pd-grid" @submit.prevent>
+          <el-form label-position="top" size="small" class="pd-form pd-grid" @submit.prevent>
             <el-form-item :label="t('card.saleDate')">
               <el-date-picker v-model="form.sale_date" type="date" value-format="YYYY-MM-DD" :editable="!isTouch" />
             </el-form-item>
@@ -272,7 +270,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Delete, Picture, Switch, WarningFilled } from '@element-plus/icons-vue'
 import { cardsApi, systemApi } from '@/api'
-import { SELF_USE_STATUSES, cny, firstImage, formatRate, jpy, profitClass, todayIso } from '@/utils/format'
+import { DONE_STATUSES, SOLD_STATUSES, cny, firstImage, formatRate, jpy, profitClass, todayIso } from '@/utils/format'
 import { ElMessage } from '@/utils/notify'
 import { useAutoSave } from '@/composables/useAutoSave'
 import { useItemDelete } from '@/composables/useItemDelete'
@@ -388,11 +386,6 @@ function setSaleAmount(v) {
   if (v !== null && v !== undefined && v !== '' && !form.sale_date) form.sale_date = todayIso()
 }
 
-// 设成自用就不用填出售信息，那几格干脆收起来，免得像是漏填了什么。已经填了售价的照常
-// 摆着——自用却有售价是自相矛盾的，得让人看得见、改得了，而不是藏起来。整机部件同理（DevicePartPanel）
-const selfUse = computed(() =>
-  SELF_USE_STATUSES.has(form.status) && (form.sale_amount ?? '') === '')
-
 async function doSave() {
   const payload = { ...form }
   delete payload.id
@@ -446,13 +439,12 @@ async function onMediaChanged() {
 }
 
 // ── 置换 ──────────────────────────────────────────────────────────────
-const SOLD = ['received', 'paid']
-// 预计利润只对还没处理的卡有意义（卖了有真实利润、自用的不卖）。看的是上次保存的快照，
+// 预计利润只对还没处理的卡有意义（卖了有真实利润、已打款的流程走完了）。看的是上次保存的快照，
 // 与 money 是同一份数据，不会出现「表单改了、数字还是旧的」对不上
 const expectOpen = computed(() =>
-  card.value && card.value.sale_amount === null && !SELF_USE_STATUSES.has(card.value.status))
+  card.value && card.value.sale_amount === null && !DONE_STATUSES.has(card.value.status))
 const isSoldCard = computed(() =>
-  SOLD.includes(card.value?.status) || (card.value?.sale_amount ?? null) !== null)
+  SOLD_STATUSES.has(card.value?.status) || (card.value?.sale_amount ?? null) !== null)
 const swapVisible = ref(false)
 const mediaKey = ref(0)
 

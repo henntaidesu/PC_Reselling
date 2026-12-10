@@ -39,9 +39,9 @@ from src.cards import _iso
 
 router = APIRouter(prefix="/packages", tags=["packages"], dependencies=[Depends(require_auth)])
 
-# 候选默认不列这几种状态的卡：意向购入的还没到手，已打款 / 自用的流程已经走完。
+# 候选默认不列流程已经走完的卡（cards.DONE_STATUSES）。
 # 「显示全部」时照样能选到——补录老包裹时要用
-_DONE_STATUSES = ("intent", "paid", "self_use")
+_DONE_STATUSES = tuple(sorted(cards.DONE_STATUSES))
 
 
 def next_package_no(year: Optional[int] = None) -> str:

@@ -61,7 +61,7 @@
       <el-form-item :label="t('card.serialNo')">
         <el-input v-model="part.serial_no" autocapitalize="off" autocorrect="off" spellcheck="false" />
       </el-form-item>
-      <el-form-item v-if="!selfUse" :label="t('card.saleDate')">
+      <el-form-item :label="t('card.saleDate')">
         <el-date-picker v-model="part.sale_date" type="date" value-format="YYYY-MM-DD" :editable="!isTouch" />
       </el-form-item>
       <el-form-item :label="t('card.status')">
@@ -72,18 +72,14 @@
         <OwnerSelect v-model="part.owner_id"
           :placeholder="deviceOwner ? t('owner.followDeviceOf', { name: deviceOwner }) : t('owner.followDevice')" />
       </el-form-item>
-      <!-- 自用的不出售：出售那三格收起来，换成一句说明（理由见 selfUse） -->
-      <div v-if="selfUse" class="pcr-span-2 pd-note pe-hint">{{ t('card.selfUseNoSale') }}</div>
-      <template v-else>
-        <el-form-item :label="t('card.saleAmount')">
-          <MoneyInput :amount="part.sale_amount" v-model:currency="part.sale_currency"
-            @update:amount="setSaleAmount" />
-        </el-form-item>
-        <el-form-item :label="t('card.domesticShipping')">
-          <MoneyInput v-model:amount="part.domestic_shipping_amount"
-            v-model:currency="part.domestic_shipping_currency" />
-        </el-form-item>
-      </template>
+      <el-form-item :label="t('card.saleAmount')">
+        <MoneyInput :amount="part.sale_amount" v-model:currency="part.sale_currency"
+          @update:amount="setSaleAmount" />
+      </el-form-item>
+      <el-form-item :label="t('card.domesticShipping')">
+        <MoneyInput v-model:amount="part.domestic_shipping_amount"
+          v-model:currency="part.domestic_shipping_currency" />
+      </el-form-item>
       <!-- 还没处理的这一件按型号预计售价能卖多少（单价 × 数量），整台的预计利润就是拿它们加起来估的 -->
       <div v-if="expectHint" class="pcr-span-2 pd-note pe-hint">{{ expectHint }}</div>
       <!-- 以日元卖掉的部件，售价按出售日汇率回流归属人的资金池（funds.sync_sale_returns） -->
@@ -100,7 +96,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Delete, Switch } from '@element-plus/icons-vue'
-import { SELF_USE_STATUSES, cny, todayIso } from '@/utils/format'
+import { DONE_STATUSES, SOLD_STATUSES, cny, todayIso } from '@/utils/format'
 import { RAM_QUANTITY_MAX, hasPartContent, partTitle, specLabelKey } from '@/constants/parts'
 import { useMetaStore } from '@/stores/meta'
 import { useIsTouch } from '@/composables/useIsMobile'
@@ -141,13 +137,10 @@ const sold = computed(() => {
   const v = props.part.sale_amount
   return v !== null && v !== undefined && v !== ''
 })
-// 设成自用就不用填出售信息，那几格干脆收起来，免得像是漏填了什么。已经填了售价的照常
-// 摆着——自用却有售价是自相矛盾的，得让人看得见、改得了，而不是藏起来
-const selfUse = computed(() => SELF_USE_STATUSES.has(props.part.status) && !sold.value)
 // 置换按库里的那一行来换，所以必须已经存过（有 id）；卖掉的在买家手里，换不了
 const swappable = computed(() =>
   props.part.part_type === 'gpu' && Boolean(props.part.id) && !sold.value &&
-  !['received', 'paid'].includes(props.part.status)
+  !SOLD_STATUSES.has(props.part.status)
 )
 const title = computed(() => partTitle(props.part))
 
@@ -162,7 +155,7 @@ function setSaleAmount(v) {
 // 这一件的预计售价，直接按字典现算：选完型号（内存再加容量）马上看得到，不用等自动保存
 // 回来。查法与后端 catalog.lookup 一致（meta.expectedPriceOf）
 const expectHint = computed(() => {
-  if (!priced.value || sold.value || SELF_USE_STATUSES.has(props.part.status) || !props.part.model) return ''
+  if (!priced.value || sold.value || DONE_STATUSES.has(props.part.status) || !props.part.model) return ''
   const price = meta.expectedPriceOf(props.part.part_type, props.part.model, props.part.spec)
   if (price === null) return t(specPriced.value ? 'catalog.partNoSpecPrice' : 'catalog.partNoPrice')
   const qty = Number(props.part.quantity) || 1

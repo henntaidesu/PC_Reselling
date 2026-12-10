@@ -148,7 +148,7 @@ export const packagesApi = {
   list: () => http.get('/packages'),
   // 新建弹窗预填的编号，仅供展示；提交时 package_no 留空则后端现编一个
   nextNo: () => http.get('/packages/next-no'),
-  // { all: true } 连已打款 / 自用 / 意向的卡也列出来（补录老包裹用）
+  // { all: true } 连已打款的卡也列出来（补录老包裹用）
   candidates: (params) => http.get('/packages/candidates', { params }),
   create: (payload) => http.post('/packages', payload),
   update: (id, payload) => http.put(`/packages/${id}`, payload),

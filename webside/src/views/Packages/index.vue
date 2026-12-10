@@ -251,7 +251,7 @@ function replaceRow(row) {
 const editorVisible = ref(false)
 const saving = ref(false)
 const form = reactive({ id: null, package_no: '', tracking_no: '', pack_date: null, value_cny: null, card_ids: [], contents: '', paid_back: false, note: '' })
-// 正在编辑的包裹里已经装着的卡。候选默认滤掉已打款 / 自用的卡，它们得并回来，
+// 正在编辑的包裹里已经装着的卡。候选默认滤掉已打款的卡，它们得并回来，
 // 不然卡片上画不出来
 const currentCards = ref([])
 

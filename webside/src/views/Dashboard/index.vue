@@ -378,11 +378,8 @@ const SERIES0 = SERIES[0]
 /** 「待处理」面板的行：流程没走完、需要人推一把的状态 */
 const WORK_ROWS = [
   { key: 'test_failed', status: 'test_failed', tone: 'critical' },
-  { key: 'pending_test', status: 'pending_test', tone: 'warning' },
-  { key: 'forwarding', status: 'forwarding', tone: 'warning' },
-  { key: 'received', status: 'received', tone: 'warning' },
-  { key: 'returning', status: 'returning', tone: 'plain' },
-  { key: 'returned', status: 'returned', tone: 'plain' }
+  { key: 'shipped', status: 'shipped', tone: 'warning' },
+  { key: 'returning', status: 'returning', tone: 'plain' }
 ]
 
 const days = ref(30)

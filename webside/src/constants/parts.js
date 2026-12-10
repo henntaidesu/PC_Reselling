@@ -4,7 +4,7 @@
 // 录入改成一律只能下拉选之后，候选就得是用户自己能增删的数据，搬进了后端的品牌型号字典
 // （schema.CATALOG_BRAND_SEEDS 是首次灌入的那份），前端经 meta.brandsOf / modelsOf 按类型取。
 
-import { SELF_USE_STATUSES } from '@/utils/format'
+import { DONE_STATUSES } from '@/utils/format'
 
 // 一台机器必然有的七个部件槽位，顺序即标签页顺序。它们**每类至少留一件**：
 // 不用每次点七下「添加」，也删不到零（详情页在只剩一件时不给删除按钮）。
@@ -33,10 +33,10 @@ const CONTENT_KEYS = [
 ]
 
 // 这一行填过东西没有。**只看内容**，用于界面上标「未填写」。
-// 状态一般不算（理由见上），但「自用」算：自用的不用填售价，给空槽位选个自用就是
-// 「这件在、我留着了」的全部内容，不算的话它会被当成空模板丢掉，选的自用悄悄没了
+// 状态一般不算（理由见上），但「已打款」算：它不用填售价（留着自用的就是这么记的），
+// 给空槽位选个已打款就是全部内容，不算的话它会被当成空模板丢掉，选的状态悄悄没了
 export function hasPartContent(part) {
-  if (SELF_USE_STATUSES.has(part.status)) return true
+  if (DONE_STATUSES.has(part.status)) return true
   return CONTENT_KEYS.some((key) => {
     const value = part[key]
     return value !== null && value !== undefined && value !== ''

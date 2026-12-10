@@ -59,17 +59,12 @@ export default {
     ssoFailed: 'Portal sign-in failed: '
   },
   status: {
-    intent: 'Intent to buy',
     purchased: 'Purchased',
-    pending_test: 'Pending test',
     test_passed: 'Test passed',
     test_failed: 'Test failed',
     returning: 'Shipping home',
-    returned: 'Arrived home',
-    forwarding: 'Forwarding',
-    received: 'Received',
-    paid: 'Paid',
-    self_use: 'Personal use'
+    shipped: 'Shipped',
+    paid: 'Paid'
   },
   category: {
     appearance: 'Appearance',
@@ -152,7 +147,6 @@ export default {
     poolReturnTo: "Sold in JPY: the proceeds return to {name}'s pool at the sale-date rate.",
     poolReturnNoOwner: "Sold in JPY, but no owner is set, so the proceeds do not return to the pool.",
     poolReturnNeedDate: "Sold in JPY: once the sale date is filled in, the proceeds return to the pool at that day's rate.",
-    selfUseNoSale: "Kept for personal use — no sale details needed. Change the status if you decide to sell it."
   },
   inv: {
     kind: 'Type',
@@ -250,7 +244,7 @@ export default {
     revenue: 'Recovered',
     profit: 'P/L',
     recovery: 'Recovery',
-    settledHint: 'Every part is sold or kept for personal use — this is the final P/L for the system.',
+    settledHint: 'Every part is settled — this is the final P/L for the system.',
     addPart: 'Add part',
     addPartOfType: 'Add {name}'
   },
@@ -380,7 +374,7 @@ export default {
     missingFilterHint: 'In-stock items whose model has no expected price; they count as zero in the totals. Click to show only unpriced models'
   },
   package: {
-    noCandidates: 'No GPUs to add (GPUs already in another package, paid or self-use are not listed)',
+    noCandidates: 'No GPUs to add (GPUs already in another package or already paid are not listed)',
     addCard: 'Add a GPU',
     noCards: 'No GPUs yet. Click here to add one',
     valueFromCards: 'No value saved; showing the total of the GPUs inside',

@@ -1,37 +1,29 @@
 // 金额、状态、颜色的展示辅助。所有文案走 i18n，这里只管数值格式和颜色。
 
 // 状态色：一个状态一个固定颜色，列表里的标签、概览页的图共用这一份，改色只改这里。
-// 不用 el-tag 的 type：type 只有五种，状态有十个，用 type 会把「回国中 / 转寄中 / 已签收」
-// 挤成同一个颜色，而这几步之间的区别恰恰是最需要一眼看出来的。
+// 不用 el-tag 的 type：type 只有五种，用 type 会把「回国中 / 已寄出」挤成同一类颜色，
+// 而这几步之间的区别恰恰是最需要一眼看出来的。
 //
-// 取值的三条规则，加状态时照着挑：
+// 取值的两条规则，加状态时照着挑：
 //   1. 红与绿是语义色，只有「测试不通过」和「已打款」能用——列表里扫一眼就分得出
 //      「出事的」和「钱到手的」，别的状态染了绿就没这个效果了。
-//   2. 「等人动手」的用暖色（待测试琥珀 / 转寄中橙），「只是在路上」的用冷色
-//      （测试通过蓝 / 回国中紫 / 已回国粉 / 已签收青）。
-//   3. 「意向购入」东西还不是自己的，用中性灰，并且标签画成描边（见 StatusTag.vue），
-//      跟所有「已经花了钱」的状态在视觉上隔开。
-//   4. 「自用」退出了转卖流程，既不等人也不在路上，用低饱和的棕：和转寄中的橙同一色系
-//      却暗得多，扫一眼不会当成还要处理的那几样。
+//   2. 「等人动手」的用暖色（已寄出橙：等买家打款），「只是在路上」的用冷色
+//      （测试通过蓝 / 回国中紫）。
 export const STATUS_COLOR = {
-  intent: '#8892a4',
   purchased: '#5a6a88',
-  pending_test: '#c98500',
   test_passed: '#3987e5',
   test_failed: '#d03b3b',
   returning: '#7c5cff',
-  returned: '#d55181',
-  forwarding: '#d95926',
-  received: '#0e94a8',
-  paid: '#008300',
-  self_use: '#8d6e4c'
+  shipped: '#d95926',
+  paid: '#008300'
 }
 
-// 画成描边而不是实心的状态：东西还没买下来，不该和已经花了钱的那些长得一样重。
-export const STATUS_OUTLINED = new Set(['intent'])
+// 流程走完的状态：不用填售价也算处理完了（售价空着的已打款就是原来的「自用」），
+// 不标红「未出售」、不给预计利润。与后端 cards.DONE_STATUSES 一致
+export const DONE_STATUSES = new Set(['paid'])
 
-// 留着自用、不再出售的状态：不用填售价，也不标红「未出售」。与后端 cards.SELF_USE_STATUSES 一致
-export const SELF_USE_STATUSES = new Set(['self_use'])
+// 走到这些状态说明货已经出手了。与后端 cards.SOLD_STATUSES 一致
+export const SOLD_STATUSES = new Set(['shipped', 'paid'])
 
 export function statusColor(status) {
   return STATUS_COLOR[status] || STATUS_COLOR.purchased
@@ -64,8 +56,7 @@ export function partTypeColor(type) {
 
 // 状态在流程里的先后，用于按流程排序而不是字母序
 export const STATUS_ORDER = [
-  'intent', 'purchased', 'pending_test', 'test_passed', 'test_failed',
-  'returning', 'returned', 'forwarding', 'received', 'paid', 'self_use'
+  'purchased', 'test_passed', 'test_failed', 'returning', 'shipped', 'paid'
 ]
 
 // 今天的日期（YYYY-MM-DD），按**本地**时区。别用 toISOString().slice(0, 10)：那是 UTC，

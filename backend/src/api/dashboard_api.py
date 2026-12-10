@@ -33,7 +33,7 @@ router = APIRouter(prefix="/dashboard", tags=["dashboard"], dependencies=[Depend
 _MONTH_BUCKET_DAYS = 120
 
 # 「待处理」面板关心的状态：流程没走完、需要人去推一把的那些
-_WORK_STATUSES = ["pending_test", "test_failed", "returning", "returned", "forwarding", "received"]
+_WORK_STATUSES = ["test_failed", "returning", "shipped"]
 
 
 def _sum(values: List[Any]) -> float:
@@ -184,7 +184,7 @@ def summary(
             all_revenue.append(m["sale_cny"])
             all_profit.append(m["profit_cny"])
         elif not cards.is_settled(row):
-            # 自用的既不是卖了也不在库：不占「库存占用资金」，不然那笔钱永远挂在库存里
+            # 处理完了的（见 cards.is_settled）不在库：不占「库存占用资金」，不然那笔钱永远挂在库存里
             in_stock_total += 1
             in_stock_by_status[row["status"]] = in_stock_by_status.get(row["status"], 0) + 1
             in_stock_cost.append(m["cost_total_cny"])
