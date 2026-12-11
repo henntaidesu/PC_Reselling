@@ -13,7 +13,6 @@
             {{ today.rate_date }} · {{ sourceLabel(today.source) }}
             <span v-if="today.stale">{{ t('fx.stale', { date: today.rate_date }) }}</span>
           </div>
-          <p class="source-note pcr-dim">{{ t('fx.sourceNote') }}</p>
         </el-card>
 
         <el-card shadow="never" class="query-card">
@@ -296,7 +295,6 @@ onMounted(() => { loadAll(); loadQuotes() })
 .today-rate { font-size: 26px; color: #e6edf7; font-weight: 600; }
 .today-rate .unit { font-size: 14px; color: #8a94a6; font-weight: 400; }
 .today-date { font-size: 12px; margin-top: 8px; }
-.source-note { font-size: 12px; margin-top: 14px; line-height: 1.6; padding: 0 12px; }
 .query-card :deep(.el-card__body) { padding-top: 12px; }
 .query-row { margin-bottom: 10px; }
 .full { width: 100% !important; }
@@ -343,7 +341,6 @@ onMounted(() => { loadAll(); loadQuotes() })
   /* 「100 日元 = 4.3210 人民币」连币种一共十来个字符，26px 下在窄屏上会折行，
      折行之后等号两边各占一行，看着像两个数 */
   .today-rate { font-size: 21px; }
-  .source-note { padding: 0; }
   .quotes-tools { width: 100%; }
   .quotes-date { flex: 1; width: auto !important; }
   .pager { justify-content: center; }

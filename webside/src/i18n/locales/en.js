@@ -499,7 +499,6 @@ export default {
     queryDate: 'Date',
     stale: '(carried from {date})',
     noRate: 'No rate for that date',
-    sourceNote: 'Today uses the Bank of China live rate (the column chosen under Source), fetched once and cached. BOC does not publish past rates, so earlier dates use the ECB reference mid-rate. Enter a manual rate on the card when you need exact cost.',
     schedule: 'Fetch BOC rates hourly',
     scheduleHint: 'BOC does not publish past rates, so a missed hour is gone for good. Every fetched row is kept permanently.',
     scheduleOff: 'Stopped, no automatic fetching',
