@@ -57,7 +57,8 @@
                品牌的那几类。 -->
           <!-- 类型分两组：商品（显卡单品 / 整机）与部件。选部件时整机不再整台出现，而是
                把每台里该类型的部件逐个列成一行（后端 _solo_part），点开进所属整机。
-               两组里都有「显卡」，靠分组标题区分：上面是单卖的卡，下面是整机拆出来的那块。 -->
+               两组里都有「显卡」，靠分组标题区分：上面是单卖的卡，下面是整机拆出来的那块；
+               商品组最前面的「全部显卡」把两者合起来（后端 KIND_GPU），所以上面那个叫「单卡」。 -->
           <el-select v-model="filters.kind" :placeholder="t('inv.allKinds')" clearable class="f-kind" @change="reload">
             <el-option-group v-if="kindGoods.length" :label="t('inv.groupGoods')">
               <el-option v-for="o in kindGoods" :key="o.value" :label="kindLabel(o.value)" :value="o.value">
@@ -739,6 +740,8 @@ const kindGoods = computed(() => kindOptions.value.filter((o) => !o.value.starts
 const kindParts = computed(() => kindOptions.value.filter((o) => o.value.startsWith('part')))
 function kindLabel(value) {
   if (value === 'part') return t('inv.allParts')
+  if (value === 'gpu') return t('inv.allGpus')
+  if (value === 'card') return t('inv.cardSolo')
   if (value.startsWith('part:')) return t('partType.' + value.slice(5))
   return t('inv.' + value)
 }

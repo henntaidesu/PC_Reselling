@@ -43,8 +43,7 @@
           <span v-if="money.expected_missing" class="pd-stat-sub">{{ t('catalog.missingShort', { n: money.expected_missing }) }}</span>
         </span>
       </el-tooltip>
-      <span v-if="money.settled" class="pd-flag done">{{ t('device.settledHint') }}</span>
-      <el-tooltip v-else-if="money.incomplete" :content="t('card.incomplete')">
+      <el-tooltip v-if="money.incomplete" :content="t('card.incomplete')">
         <span class="pd-flag warn"><el-icon><WarningFilled /></el-icon>{{ t('card.incomplete') }}</span>
       </el-tooltip>
     </template>

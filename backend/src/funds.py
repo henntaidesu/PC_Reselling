@@ -742,6 +742,20 @@ def _bucket(buckets: Dict[Any, Dict[str, Any]], user_id: Optional[int],
     })
 
 
+def _remaining_rate(rows: List[Dict[str, Any]]) -> Optional[float]:
+    """池里**还没花掉的那些日元**平均是按什么价换进来的（100 日元 = ? 人民币）。
+
+    不用全部注资的平均：早先批次的钱早被 FIFO 吃完了，它们的汇率对「接下来扣款按什么
+    成本算」已经没有任何影响，留在平均里只会把数字拖向一个过时的价。现金注资与出售回流
+    也算在内——它们同样躺在池里、同样会被下一笔扣款吃到。缺汇率的批次两边都不计，
+    当 0 计入会把这个价算低。批次的剩余永远 ≥ 0，欠款不在这里减（它没有批次汇率）。
+    """
+    priced = [r for r in rows if r["fx_rate"] is not None and (r["remaining_amount"] or 0) > 0]
+    jpy = sum(r["remaining_amount"] for r in priced)
+    cny = sum(r["remaining_cny"] or 0 for r in priced)
+    return round(cny / jpy * RATE_UNIT, 4) if jpy and cny else None
+
+
 def contributor_totals() -> List[Dict[str, Any]]:
     """按出资人汇总：谁投了多少、被花掉多少、还剩多少。
 
@@ -768,8 +782,10 @@ def contributor_totals() -> List[Dict[str, Any]]:
     names = people.names()
     total_in = sum(r["amount"] or 0 for r in rows)
     buckets: Dict[Any, Dict[str, Any]] = {}
+    batches: Dict[Any, List[Dict[str, Any]]] = {}
     for row in rows:
         b = _bucket(buckets, row["contributor_id"], names)
+        batches.setdefault(b["id"], []).append(row)
         b["injection_count"] += 1
         b["injected"] += row["amount"] or 0
         b["injected_cny"] += row["cny_cost"] or 0
@@ -793,10 +809,7 @@ def contributor_totals() -> List[Dict[str, Any]]:
     for b in buckets.values():
         for key in ("injected", "injected_cny", "used", "used_cny", "remaining", "remaining_cny", "shortfall"):
             b[key] = round(b[key], 2)
-        b["avg_rate"] = (
-            round(b["injected_cny"] / b["injected"] * RATE_UNIT, 4)
-            if b["injected"] and b["injected_cny"] else None
-        )
+        b["remaining_rate"] = _remaining_rate(batches.get(b["id"], []))
         # 占池子的份额按**日元**算：人民币口径下各人换汇价不同，份额会随汇率浮动，
         # 而「池子里有多少是我的钱」问的是日元。
         b["share"] = round(b["injected"] / total_in, 6) if total_in else None
@@ -913,11 +926,6 @@ def summary() -> Dict[str, Any]:
     injections = list_injections()
     total_in = sum(i["amount"] or 0 for i in injections)
     total_in_cny = sum(i["cny_cost"] or 0 for i in injections)
-    # 平均换汇汇率只看真换过汇的批次：现金注资与出售回流用的都是当天牌价，算进来就
-    # 不再是「换汇花了什么价」
-    forex = [i for i in injections if i.get("inject_type") == "forex"]
-    forex_in = sum(i["amount"] or 0 for i in forex)
-    forex_in_cny = sum(i["cny_cost"] or 0 for i in forex)
     incomplete_injections = sum(
         1 for i in injections
         if i["fx_rate"] is None
@@ -946,8 +954,8 @@ def summary() -> Dict[str, Any]:
         "shortfall": _float(used_row.get("shortfall")),
         "draw_count": int(used_row.get("n") or 0),
         "injection_count": len(injections),
-        # 池子的平均换汇成本（只算外汇注资），与单批次同口径（100 日元 = ? 人民币）
-        "avg_rate": round(forex_in_cny / forex_in * RATE_UNIT, 4) if forex_in else None,
+        # 池里剩下那些钱的换汇成本，与单批次同口径（100 日元 = ? 人民币），见 _remaining_rate
+        "remaining_rate": _remaining_rate(injections),
         "used_rate": _float(used_cny / used_jpy * _RATE_UNIT) if (used_jpy > 0 and used_cny > 0) else None,
         "incomplete": bool(incomplete_injections or int(used_row.get("broken") or 0)),
         "incomplete_injections": incomplete_injections,

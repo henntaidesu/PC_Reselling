@@ -55,7 +55,7 @@
               <i class="pcr-mono pcr-dim">{{ cny(row.injected_cny) }}</i></div>
             <div><span>{{ t('funds.used') }}</span><b class="pcr-mono">{{ jpy(row.used) }}</b>
               <i class="pcr-mono pcr-dim">{{ usagePct(row, true) }}</i></div>
-            <div><span>{{ t('funds.avgRate') }}</span><b class="pcr-mono">{{ row.avg_rate ? formatRate(row.avg_rate) : '—' }}</b>
+            <div><span>{{ t('funds.remainingRate') }}</span><b class="pcr-mono">{{ row.remaining_rate ? formatRate(row.remaining_rate) : '—' }}</b>
               <i v-if="row.shortfall" class="pcr-mono owed-text">{{ t('funds.shortfall') }} {{ jpy(row.shortfall) }}</i></div>
           </div>
         </div>
@@ -466,7 +466,7 @@ const statCards = computed(() => {
     // 余额允许为负（欠款，等补注资），负的时候标红
     { key: 'balance', label: t('funds.balance'), value: jpy(s.balance), sub: cny(s.balance_cny), icon: 'Coin',
       color: s.balance < 0 ? '#F56C6C' : '#2ec4a6', valueClass: s.balance < 0 ? 'pcr-loss' : '' },
-    { key: 'avg', label: t('funds.avgRate'), value: s.avg_rate ? formatRate(s.avg_rate) : '—', sub: s.avg_rate ? `${RATE_UNIT} ${t('currency.JPY_short')} → ${t('currency.CNY_short')}` : '', icon: 'TrendCharts', color: '#c471f5' }
+    { key: 'avg', label: t('funds.remainingRate'), value: s.remaining_rate ? formatRate(s.remaining_rate) : '—', sub: s.remaining_rate ? `${RATE_UNIT} ${t('currency.JPY_short')} → ${t('currency.CNY_short')}` : '', icon: 'TrendCharts', color: '#c471f5' }
   ]
 })
 

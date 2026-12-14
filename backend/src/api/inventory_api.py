@@ -37,6 +37,10 @@ router = APIRouter(prefix="/inventory", tags=["inventory"], dependencies=[Depend
 KIND_CARD = "card"
 KIND_DEVICE = "device"
 KIND_PART = "part"
+# 只用于筛选、不是行的类型：「所有显卡」= 显卡单品 + 整机里的显卡部件（单列出来）。
+# 问「手上一共有几块 4090」时不该分两次选再自己加——卡是单买的还是拆机拆出来的，
+# 对卖卡的人来说是同一种货。
+KIND_GPU = "gpu"
 
 # 允许的排序列。全部是**规范化之后**的字段名，两种类型共用同一套。
 _SORT_KEYS = {
@@ -382,7 +386,7 @@ _SLOT_STATES = {"complete", "missing"} | {f"missing:{t}" for t in REQUIRED_PART_
 
 
 def _inventory_filters(
-    kind: Optional[str] = Query(default=None, description="card / device / part，留空为全部"),
+    kind: Optional[str] = Query(default=None, description="card / device / part / gpu（单卡 + 整机里的显卡），留空为全部"),
     part_type: Optional[str] = Query(default=None, description="kind=part 时限定部件类型"),
     keyword: Optional[str] = Query(default=None, description="编号/型号/序列号/卖家/部件 模糊匹配"),
     status: Optional[str] = Query(default=None, description="逗号分隔的多个状态"),
@@ -517,7 +521,7 @@ def _select(universe: Dict[str, List[tuple]], f: Dict[str, Any]) -> List[Dict[st
 
     整机的三种出法：
 
-    - **部件模式**（类型选了「部件 / 某种部件」，或者按型号筛而类型没限定）：整机不出现，
+    - **部件模式**（类型选了「部件 / 某种部件 / 所有显卡」，或者按型号筛而类型没限定）：整机不出现，
       只把满足条件的部件逐个单列（_solo_part）。整机本身没有型号，按型号命中的只能是
       里面那个部件——「RTX 4090」筛出来的是 4090 单卡加整机里拆出来的那块 4090。
     - **按状态筛**：整机**没有自己的状态**（只有部件有，devices.status 列只留不用），所以
@@ -534,12 +538,12 @@ def _select(universe: Dict[str, List[tuple]], f: Dict[str, Any]) -> List[Dict[st
     kind = f["kind"]
     out: List[Dict[str, Any]] = []
 
-    if kind in (None, KIND_CARD):
+    if kind in (None, KIND_CARD, KIND_GPU):
         out.extend(item for item, row in universe["cards"] if _card_ok(row, f, statuses))
 
     if kind != KIND_CARD:
-        parts_only = kind == KIND_PART or (kind is None and bool(f["model"]))
-        part_type = f["part_type"] if kind == KIND_PART else None
+        parts_only = kind in (KIND_PART, KIND_GPU) or (kind is None and bool(f["model"]))
+        part_type = {KIND_PART: f["part_type"], KIND_GPU: "gpu"}.get(kind)
         for item, row, parts in universe["devices"]:
             if not _device_ok(row, parts, f):
                 continue
@@ -606,7 +610,7 @@ def _facet_candidates(universe: Dict[str, List[tuple]]) -> Dict[str, List[tuple]
                 names[c["owner_id"]] = c["owner"] or ""
     owners = sorted(names, key=lambda i: (names[i], i))
 
-    kinds = [(k, {"kind": k, "part_type": None}) for k in (KIND_CARD, KIND_DEVICE, KIND_PART)]
+    kinds = [(k, {"kind": k, "part_type": None}) for k in (KIND_GPU, KIND_CARD, KIND_DEVICE, KIND_PART)]
     kinds += [(f"{KIND_PART}:{t}", {"kind": KIND_PART, "part_type": t}) for t in DEVICE_PART_TYPES]
     return {
         "kind": kinds,
